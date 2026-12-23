@@ -45,6 +45,9 @@ export type NewJobInput = Omit<Job, 'id' | 'postedBy'>;
 export type ApplicationStatus =
   | 'APPLIED'
   | 'SHORTLISTED'
+  | 'INTERVIEW_SCHEDULED'
+  | 'INTERVIEW_CONFIRMED'
+  | 'INTERVIEW_COMPLETED'
   | 'SELECTED'
   | 'REJECTED'
   | 'WITHDRAWN';
@@ -55,6 +58,7 @@ export interface Application {
   userId: string;
   status: ApplicationStatus;
   appliedAt: string; // ISO datetime
+  decisionAt?: string | null;
 }
 
 export interface StudentProfile {
@@ -64,11 +68,20 @@ export interface StudentProfile {
   skills: string[];
 }
 
+export interface ResumeMetadata {
+  id: string;
+  fileName: string;
+  contentType: string;
+  fileSize: number;
+  uploadedAt: string;
+}
+
 export interface Applicant {
   application: Application;
   name: string;
   email: string;
   profile: StudentProfile | null;
+  resume?: ResumeMetadata | null;
 }
 
 export type EligibilityRuleKey = 'BRANCH' | 'CGPA' | 'BACKLOGS' | 'SKILLS';
@@ -106,4 +119,191 @@ export interface LearningPlan {
   disclaimer: string;
   summary: string;
   steps: LearningPlanStep[];
+}
+
+export type InterviewMode = 'ONLINE' | 'OFFLINE';
+
+export type InterviewRound =
+  | 'TECHNICAL'
+  | 'HR'
+  | 'CODING'
+  | 'MANAGERIAL'
+  | 'OTHER';
+
+export type InterviewStatus =
+  | 'PENDING_RESPONSE'
+  | 'CONFIRMED'
+  | 'RESCHEDULE_REQUESTED'
+  | 'DECLINED'
+  | 'CANCELLED'
+  | 'COMPLETED';
+
+export type RescheduleRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+export type InterviewRecommendation =
+  | 'SELECTED'
+  | 'REJECTED'
+  | 'FURTHER_ROUND';
+
+export type NotificationType =
+  | 'INTERVIEW_SCHEDULED'
+  | 'INTERVIEW_RESCHEDULED'
+  | 'INTERVIEW_CANCELLED'
+  | 'RESCHEDULE_APPROVED'
+  | 'RESCHEDULE_REJECTED'
+  | 'INTERVIEW_ACCEPTED'
+  | 'INTERVIEW_DECLINED'
+  | 'RESCHEDULE_REQUESTED'
+  | 'APPLICATION_DECISION';
+
+export interface InterviewRescheduleRequestItem {
+  id: string;
+  interviewId: string;
+  proposedDate: string;
+  proposedStartTime: string;
+  proposedEndTime: string;
+  reason: string;
+  status: RescheduleRequestStatus;
+  reviewerNote: string | null;
+  createdAt: string;
+  reviewedAt: string | null;
+}
+
+export interface RecruiterInterviewFeedback {
+  id: string;
+  interviewId: string;
+  technicalRating: number;
+  communicationRating: number;
+  problemSolvingRating: number;
+  overallRating: number;
+  strengths: string | null;
+  improvementAreas: string | null;
+  interviewerNotes: string | null;
+  recommendation: InterviewRecommendation;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StudentInterviewFeedback {
+  overallRating: number;
+  strengths: string | null;
+  improvementAreas: string | null;
+  recommendation: InterviewRecommendation;
+}
+
+export interface RecruiterInterview {
+  id: string;
+  applicationId: string;
+  applicationStatus: ApplicationStatus;
+  jobId: string;
+  jobTitle: string;
+  company: string;
+  studentId: string;
+  studentName: string;
+  studentEmail: string;
+  studentProfile: StudentProfile | null;
+  studentResume: ResumeMetadata | null;
+  roundNumber: number;
+  title: string;
+  interviewDate: string;
+  startTime: string;
+  endTime: string;
+  timezone: string;
+  interviewMode: InterviewMode;
+  meetingUrl: string | null;
+  venue: string | null;
+  interviewRound: InterviewRound;
+  instructions: string | null;
+  status: InterviewStatus;
+  responseReason: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  rescheduleRequests: InterviewRescheduleRequestItem[];
+  feedback: RecruiterInterviewFeedback | null;
+}
+
+export interface StudentInterview {
+  id: string;
+  applicationId: string;
+  applicationStatus: ApplicationStatus;
+  jobId: string;
+  jobTitle: string;
+  company: string;
+  jobLocation?: string | null;
+  recruiterName: string;
+  recruiterEmail: string;
+  roundNumber: number;
+  title: string;
+  interviewDate: string;
+  startTime: string;
+  endTime: string;
+  timezone: string;
+  interviewMode: InterviewMode;
+  meetingUrl: string | null;
+  venue: string | null;
+  interviewRound: InterviewRound;
+  instructions: string | null;
+  status: InterviewStatus;
+  responseReason: string | null;
+  createdAt: string;
+  respondedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  rescheduleRequests: InterviewRescheduleRequestItem[];
+  feedback: StudentInterviewFeedback | null;
+}
+
+export interface ScheduleInterviewInput {
+  title: string;
+  interviewDate: string;
+  startTime: string;
+  endTime: string;
+  timezone: string;
+  interviewMode: InterviewMode;
+  meetingUrl?: string | null;
+  venue?: string | null;
+  interviewRound: InterviewRound;
+  instructions?: string | null;
+}
+
+export interface RescheduleInterviewInput {
+  interviewDate: string;
+  startTime: string;
+  endTime: string;
+  timezone: string;
+  interviewMode?: InterviewMode;
+  meetingUrl?: string | null;
+  venue?: string | null;
+  instructions?: string | null;
+}
+
+export interface StudentRescheduleRequestInput {
+  proposedDate: string;
+  proposedStartTime: string;
+  proposedEndTime: string;
+  reason: string;
+}
+
+export interface InterviewFeedbackInput {
+  technicalRating: number;
+  communicationRating: number;
+  problemSolvingRating: number;
+  overallRating: number;
+  strengths?: string | null;
+  improvementAreas?: string | null;
+  interviewerNotes?: string | null;
+  recommendation: InterviewRecommendation;
+}
+
+export interface AppNotification {
+  id: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  relatedApplicationId: string | null;
+  relatedInterviewId: string | null;
+  read: boolean;
+  createdAt: string;
 }

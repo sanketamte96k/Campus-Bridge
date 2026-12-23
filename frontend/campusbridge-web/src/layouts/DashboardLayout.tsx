@@ -2,6 +2,7 @@ import { LogOut } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ComponentType, ReactElement } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { NotificationBell } from '../components/NotificationBell';
 import { useAuth } from '../features/auth/AuthContext';
 
 export interface NavItem {
@@ -62,6 +63,7 @@ export function DashboardLayout({ nav }: DashboardLayoutProps): ReactElement {
               );
             })}
           </nav>
+          <NotificationBell align="right" />
           <span className="text-xs font-medium text-ink">{user?.name}</span>
           <button
             type="button"
@@ -78,9 +80,12 @@ export function DashboardLayout({ nav }: DashboardLayoutProps): ReactElement {
       {/* Desktop sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-line bg-white p-6 md:flex">
         <div>
-          <div>
-            <span className="text-xl font-bold tracking-tight text-ink">CampusBridge</span>
-            <p className="text-xs font-medium text-ink/60">{roleTitle}</p>
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <span className="text-xl font-bold tracking-tight text-ink">CampusBridge</span>
+              <p className="text-xs font-medium text-ink/60">{roleTitle}</p>
+            </div>
+            <NotificationBell align="left" />
           </div>
 
           <nav className="mt-8 flex flex-col gap-1.5">

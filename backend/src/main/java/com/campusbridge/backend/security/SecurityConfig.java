@@ -70,6 +70,7 @@ public class SecurityConfig {
         if (isDevelopmentOrTestProfile()) {
             origins.add("http://localhost:5173");
             origins.add("http://localhost:5174");
+            origins.add("http://localhost:5175");
         }
 
         // 2. Add any origins explicitly supplied through CORS_ALLOWED_ORIGINS / app.cors.allowed-origins
@@ -83,7 +84,7 @@ public class SecurityConfig {
         configuration.setAllowedOrigins(new ArrayList<>(origins));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "X-Requested-With", "Origin"));
-        configuration.setExposedHeaders(List.of("Authorization", "Content-Type"));
+        configuration.setExposedHeaders(List.of("Authorization", "Content-Type", "Content-Disposition"));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 
@@ -149,6 +150,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.PUT, "/api/applications/{id}/status").hasRole("RECRUITER")
 
                         // Student Endpoints
+                        .requestMatchers("/api/student/**").hasRole("STUDENT")
                         .requestMatchers("/api/students/**").hasRole("STUDENT")
                         .requestMatchers(HttpMethod.POST, "/api/applications").hasRole("STUDENT")
                         .requestMatchers(HttpMethod.POST, "/api/applications/{id}/withdraw").hasRole("STUDENT")
@@ -157,6 +159,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/jobs/{id}/learning-plan").hasRole("STUDENT")
 
                         // Authenticated Endpoints
+                        .requestMatchers("/api/notifications/**").authenticated()
                         .requestMatchers("/api/auth/me").authenticated()
                         .requestMatchers("/api/users/**").authenticated()
                         .requestMatchers("/api/applications/my").authenticated()

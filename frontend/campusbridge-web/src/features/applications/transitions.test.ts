@@ -1,11 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { ApplicationStatus } from '../../types';
-import { allowedTransitions, canTransition } from './transitions';
+import {
+  allowedRecruiterStatusButtons,
+  allowedTransitions,
+  canScheduleInterviewForApplication,
+  canTransition,
+} from './transitions';
 
 describe('application transitions', () => {
   const allStatuses: ApplicationStatus[] = [
     'APPLIED',
     'SHORTLISTED',
+    'INTERVIEW_SCHEDULED',
+    'INTERVIEW_CONFIRMED',
+    'INTERVIEW_COMPLETED',
     'SELECTED',
     'REJECTED',
     'WITHDRAWN',
@@ -14,8 +22,18 @@ describe('application transitions', () => {
   const allowedPairs: [ApplicationStatus, ApplicationStatus][] = [
     ['APPLIED', 'SHORTLISTED'],
     ['APPLIED', 'REJECTED'],
-    ['SHORTLISTED', 'SELECTED'],
+    ['SHORTLISTED', 'INTERVIEW_SCHEDULED'],
     ['SHORTLISTED', 'REJECTED'],
+    ['INTERVIEW_SCHEDULED', 'INTERVIEW_CONFIRMED'],
+    ['INTERVIEW_SCHEDULED', 'SHORTLISTED'],
+    ['INTERVIEW_SCHEDULED', 'REJECTED'],
+    ['INTERVIEW_CONFIRMED', 'INTERVIEW_COMPLETED'],
+    ['INTERVIEW_CONFIRMED', 'INTERVIEW_SCHEDULED'],
+    ['INTERVIEW_CONFIRMED', 'SHORTLISTED'],
+    ['INTERVIEW_CONFIRMED', 'REJECTED'],
+    ['INTERVIEW_COMPLETED', 'SELECTED'],
+    ['INTERVIEW_COMPLETED', 'REJECTED'],
+    ['INTERVIEW_COMPLETED', 'INTERVIEW_SCHEDULED'],
   ];
 
   it('returns true for every allowed move', () => {
@@ -24,7 +42,12 @@ describe('application transitions', () => {
     }
   });
 
-  it('returns false for every other pair of statuses across all 5x5 combinations', () => {
+  it('blocks direct SHORTLISTED -> SELECTED without an interview', () => {
+    expect(canTransition('SHORTLISTED', 'SELECTED')).toBe(false);
+    expect(allowedRecruiterStatusButtons('SHORTLISTED')).toEqual(['REJECTED']);
+  });
+
+  it('returns false for every other pair of statuses across all 8x8 combinations', () => {
     const isAllowed = (from: ApplicationStatus, to: ApplicationStatus): boolean =>
       allowedPairs.some(([f, t]) => f === from && t === to);
 
@@ -43,8 +66,10 @@ describe('application transitions', () => {
     expect(allowedTransitions('WITHDRAWN')).toEqual([]);
   });
 
-  it('returns valid transition lists for non-terminal states', () => {
-    expect(allowedTransitions('APPLIED')).toEqual(['SHORTLISTED', 'REJECTED']);
-    expect(allowedTransitions('SHORTLISTED')).toEqual(['SELECTED', 'REJECTED']);
+  it('identifies statuses eligible for scheduling an interview', () => {
+    expect(canScheduleInterviewForApplication('SHORTLISTED')).toBe(true);
+    expect(canScheduleInterviewForApplication('INTERVIEW_COMPLETED')).toBe(true);
+    expect(canScheduleInterviewForApplication('APPLIED')).toBe(false);
+    expect(canScheduleInterviewForApplication('SELECTED')).toBe(false);
   });
 });

@@ -5,12 +5,14 @@ import com.campusbridge.backend.entity.Application;
 import com.campusbridge.backend.entity.Job;
 import com.campusbridge.backend.entity.User;
 import com.campusbridge.backend.enums.ApplicationStatus;
+import com.campusbridge.backend.enums.NotificationType;
 import com.campusbridge.backend.exception.BadRequestException;
 import com.campusbridge.backend.exception.ForbiddenException;
 import com.campusbridge.backend.exception.ResourceNotFoundException;
 import com.campusbridge.backend.repository.ApplicationRepository;
 import com.campusbridge.backend.repository.JobRepository;
 import com.campusbridge.backend.repository.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,10 +32,15 @@ public class ApplicationService {
     private final StudentProfileService profileService;
     private final EligibilityService eligibilityService;
     private final JobService jobService;
+    private final ResumeService resumeService;
+    private final NotificationService notificationService;
 
     private static final Map<ApplicationStatus, Set<ApplicationStatus>> ALLOWED_TRANSITIONS = Map.of(
             ApplicationStatus.APPLIED, Set.of(ApplicationStatus.SHORTLISTED, ApplicationStatus.REJECTED),
-            ApplicationStatus.SHORTLISTED, Set.of(ApplicationStatus.SELECTED, ApplicationStatus.REJECTED),
+            ApplicationStatus.SHORTLISTED, Set.of(ApplicationStatus.INTERVIEW_SCHEDULED, ApplicationStatus.REJECTED),
+            ApplicationStatus.INTERVIEW_SCHEDULED, Set.of(ApplicationStatus.INTERVIEW_CONFIRMED, ApplicationStatus.SHORTLISTED, ApplicationStatus.REJECTED),
+            ApplicationStatus.INTERVIEW_CONFIRMED, Set.of(ApplicationStatus.INTERVIEW_COMPLETED, ApplicationStatus.INTERVIEW_SCHEDULED, ApplicationStatus.SHORTLISTED, ApplicationStatus.REJECTED),
+            ApplicationStatus.INTERVIEW_COMPLETED, Set.of(ApplicationStatus.SELECTED, ApplicationStatus.REJECTED, ApplicationStatus.INTERVIEW_SCHEDULED),
             ApplicationStatus.SELECTED, Collections.emptySet(),
             ApplicationStatus.REJECTED, Collections.emptySet(),
             ApplicationStatus.WITHDRAWN, Collections.emptySet()
@@ -47,12 +54,28 @@ public class ApplicationService {
             EligibilityService eligibilityService,
             JobService jobService
     ) {
+        this(applicationRepository, jobRepository, userRepository, profileService, eligibilityService, jobService, null, null);
+    }
+
+    @Autowired
+    public ApplicationService(
+            ApplicationRepository applicationRepository,
+            JobRepository jobRepository,
+            UserRepository userRepository,
+            StudentProfileService profileService,
+            EligibilityService eligibilityService,
+            JobService jobService,
+            ResumeService resumeService,
+            NotificationService notificationService
+    ) {
         this.applicationRepository = applicationRepository;
         this.jobRepository = jobRepository;
         this.userRepository = userRepository;
         this.profileService = profileService;
         this.eligibilityService = eligibilityService;
         this.jobService = jobService;
+        this.resumeService = resumeService;
+        this.notificationService = notificationService;
     }
 
     public boolean canTransition(ApplicationStatus from, ApplicationStatus to) {
@@ -106,6 +129,7 @@ public class ApplicationService {
             application = previouslyWithdrawn.get();
             application.setStatus(ApplicationStatus.APPLIED);
             application.setAppliedAt(LocalDateTime.now());
+            application.setDecisionAt(null);
         } else {
             application = new Application(jobId, studentId, ApplicationStatus.APPLIED);
             application.setAppliedAt(LocalDateTime.now());
@@ -152,14 +176,26 @@ public class ApplicationService {
 
         List<Application> applications = applicationRepository.findByJobIdOrderByAppliedAtDesc(jobId);
 
+        Map<String, ResumeDto> resumesByUserId = Collections.emptyMap();
+        if (resumeService != null && !applications.isEmpty()) {
+            List<String> applicantUserIds = applications.stream()
+                    .map(Application::getUserId)
+                    .distinct()
+                    .collect(Collectors.toList());
+            resumesByUserId = resumeService.getResumesByUserIds(applicantUserIds);
+        }
+
+        final Map<String, ResumeDto> finalResumesByUserId = resumesByUserId;
+
         return applications.stream().map(app -> {
             User student = userRepository.findById(app.getUserId()).orElse(null);
             StudentProfileDto profileDto = profileService.getProfileByUserId(app.getUserId());
 
             String name = student != null ? student.getName() : "Unknown Student";
             String email = student != null ? student.getEmail() : "";
+            ResumeDto resumeDto = finalResumesByUserId.get(app.getUserId());
 
-            return new ApplicantDto(toDto(app), name, email, profileDto);
+            return new ApplicantDto(toDto(app), name, email, profileDto, resumeDto);
         }).collect(Collectors.toList());
     }
 
@@ -176,12 +212,34 @@ public class ApplicationService {
         }
 
         if (!canTransition(application.getStatus(), newStatus)) {
+            if (newStatus == ApplicationStatus.SELECTED && application.getStatus() == ApplicationStatus.SHORTLISTED) {
+                throw new BadRequestException(
+                        "Invalid status transition from SHORTLISTED to SELECTED. Applicants must complete the interview workflow before selection."
+                );
+            }
             throw new BadRequestException(
                     "Invalid status transition from " + application.getStatus() + " to " + newStatus + "."
             );
         }
 
         application.setStatus(newStatus);
+        if (newStatus == ApplicationStatus.SELECTED || newStatus == ApplicationStatus.REJECTED) {
+            application.setDecisionAt(LocalDateTime.now());
+            if (notificationService != null) {
+                notificationService.createNotification(
+                        application.getUserId(),
+                        NotificationType.APPLICATION_DECISION,
+                        newStatus == ApplicationStatus.SELECTED
+                                ? "Application selected: " + job.getTitle()
+                                : "Application update: " + job.getTitle(),
+                        newStatus == ApplicationStatus.SELECTED
+                                ? "Congratulations! You have been selected for " + job.getTitle() + "."
+                                : "Your application status for " + job.getTitle() + " was updated to Rejected.",
+                        application.getId(),
+                        null
+                );
+            }
+        }
         Application saved = applicationRepository.save(application);
         return toDto(saved);
     }
@@ -240,7 +298,8 @@ public class ApplicationService {
                 app.getJobId(),
                 app.getUserId(),
                 app.getStatus(),
-                app.getAppliedAt() != null ? app.getAppliedAt().format(DateTimeFormatter.ISO_DATE_TIME) : null
+                app.getAppliedAt() != null ? app.getAppliedAt().format(DateTimeFormatter.ISO_DATE_TIME) : null,
+                app.getDecisionAt() != null ? app.getDecisionAt().format(DateTimeFormatter.ISO_DATE_TIME) : null
         );
     }
 }

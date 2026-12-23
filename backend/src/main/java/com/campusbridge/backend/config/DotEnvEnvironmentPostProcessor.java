@@ -9,8 +9,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.core.env.ConfigurableEnvironment;
-import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.StandardEnvironment;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -28,7 +29,7 @@ import java.util.Map;
  * Configuration Precedence:
  * 1. Java System Properties (-D...)
  * 2. Operating System Environment Variables (System.getenv())
- * 3. Root .env file properties (added after systemEnvironment)
+ * 3. Root .env file properties (added after systemEnvironment as SystemEnvironmentPropertySource)
  * 4. application.properties and profile properties (e.g., application-test.properties)
  */
 @Order(Ordered.HIGHEST_PRECEDENCE)
@@ -44,65 +45,93 @@ public class DotEnvEnvironmentPostProcessor implements EnvironmentPostProcessor,
 
     @Override
     public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
-        loadDotEnvIntoEnvironment(environment);
+        loadDotEnvIntoEnvironment(environment, findDotEnvPath());
     }
 
     @Override
     public void initialize(ConfigurableApplicationContext applicationContext) {
-        loadDotEnvIntoEnvironment(applicationContext.getEnvironment());
+        loadDotEnvIntoEnvironment(applicationContext.getEnvironment(), findDotEnvPath());
     }
 
-    private synchronized void loadDotEnvIntoEnvironment(ConfigurableEnvironment environment) {
+    static synchronized void loadDotEnvIntoEnvironment(ConfigurableEnvironment environment, Path dotEnvPath) {
         if (environment.getPropertySources().contains(PROPERTY_SOURCE_NAME)) {
             return;
         }
 
-        Map<String, Object> dotEnvProps = loadDotEnvMap();
+        Map<String, Object> dotEnvProps = loadDotEnvMap(dotEnvPath);
         if (!dotEnvProps.isEmpty()) {
+            SystemEnvironmentPropertySource propertySource =
+                    new SystemEnvironmentPropertySource(PROPERTY_SOURCE_NAME, dotEnvProps);
             if (environment.getPropertySources().contains(StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME)) {
                 environment.getPropertySources().addAfter(
                         StandardEnvironment.SYSTEM_ENVIRONMENT_PROPERTY_SOURCE_NAME,
-                        new MapPropertySource(PROPERTY_SOURCE_NAME, dotEnvProps)
+                        propertySource
                 );
             } else {
-                environment.getPropertySources().addLast(new MapPropertySource(PROPERTY_SOURCE_NAME, dotEnvProps));
+                environment.getPropertySources().addLast(propertySource);
             }
-            logger.info("Loaded {} configuration keys from .env file into environment.", dotEnvProps.size());
+            logger.debug("Loaded {} configuration keys from .env file into environment.", dotEnvProps.size());
         }
     }
 
     public static Map<String, Object> loadDotEnvMap() {
-        Map<String, Object> map = new HashMap<>();
-        Path dotEnvPath = findDotEnvPath();
+        return loadDotEnvMap(findDotEnvPath());
+    }
+
+    public static Map<String, Object> loadDotEnvMap(Path dotEnvPath) {
         if (dotEnvPath == null || !Files.exists(dotEnvPath)) {
-            return map;
+            return new HashMap<>();
         }
 
         try (BufferedReader reader = Files.newBufferedReader(dotEnvPath, StandardCharsets.UTF_8)) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                String trimmed = line.trim();
-                if (trimmed.isEmpty() || trimmed.startsWith("#")) {
-                    continue;
-                }
-                int eqIdx = trimmed.indexOf('=');
-                if (eqIdx > 0) {
-                    String key = trimmed.substring(0, eqIdx).trim();
-                    String value = trimmed.substring(eqIdx + 1).trim();
-
-                    // Strip surrounding single or double quotes if present
-                    if ((value.startsWith("\"") && value.endsWith("\"") && value.length() >= 2) ||
-                            (value.startsWith("'") && value.endsWith("'") && value.length() >= 2)) {
-                        value = value.substring(1, value.length() - 1);
-                    }
-
-                    if (!key.isEmpty()) {
-                        map.put(key, value);
-                    }
-                }
-            }
+            return parseDotEnvLines(reader.lines().toList());
         } catch (IOException e) {
             logger.warn("Failed to read .env file at {}: {}", dotEnvPath, e.getMessage());
+            return new HashMap<>();
+        }
+    }
+
+    static Map<String, Object> parseDotEnvLines(List<String> lines) {
+        Map<String, Object> map = new HashMap<>();
+        if (lines == null) {
+            return map;
+        }
+
+        boolean firstLine = true;
+        for (String line : lines) {
+            if (line == null) {
+                continue;
+            }
+            if (firstLine) {
+                firstLine = false;
+                if (line.startsWith("\uFEFF")) {
+                    line = line.substring(1);
+                }
+            }
+
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                continue;
+            }
+            if (trimmed.startsWith("export ")) {
+                trimmed = trimmed.substring("export ".length()).trim();
+            }
+
+            int eqIdx = trimmed.indexOf('=');
+            if (eqIdx > 0) {
+                String key = trimmed.substring(0, eqIdx).trim();
+                String value = trimmed.substring(eqIdx + 1).trim();
+
+                // Strip surrounding single or double quotes if present
+                if ((value.startsWith("\"") && value.endsWith("\"") && value.length() >= 2) ||
+                        (value.startsWith("'") && value.endsWith("'") && value.length() >= 2)) {
+                    value = value.substring(1, value.length() - 1).trim();
+                }
+
+                if (!key.isEmpty()) {
+                    map.put(key, value);
+                }
+            }
         }
         return map;
     }

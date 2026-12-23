@@ -18,12 +18,15 @@ apiClient.interceptors.request.use((config) => {
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
+  if (config.data instanceof FormData && config.headers) {
+    delete config.headers['Content-Type'];
+  }
   return config;
 });
 
 apiClient.interceptors.response.use(
   (response) => response,
-  (error: AxiosError<{ message?: string; error?: string }>) => {
+  async (error: AxiosError<{ message?: string; error?: string } | Blob>) => {
     if (!error.response) {
       return Promise.reject(new Error("Can't reach the server. Is the backend running?"));
     }
@@ -40,12 +43,22 @@ apiClient.interceptors.response.use(
       }
     }
 
-    const message =
-      error.response.data?.message ||
-      error.response.data?.error ||
-      'Something went wrong. Try again.';
+    let message: string | undefined;
+    const data = error.response.data;
 
-    return Promise.reject(new Error(message));
+    if (data instanceof Blob) {
+      try {
+        const text = await data.text();
+        const parsed = JSON.parse(text) as { message?: string; error?: string };
+        message = parsed.message || parsed.error;
+      } catch {
+        message = undefined;
+      }
+    } else if (data) {
+      message = data.message || data.error;
+    }
+
+    return Promise.reject(new Error(message || 'Something went wrong. Try again.'));
   }
 );
 

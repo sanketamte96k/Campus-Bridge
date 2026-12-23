@@ -30,11 +30,14 @@ public class Application {
     private String userId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = 30)
     private ApplicationStatus status;
 
     @Column(name = "applied_at", nullable = false)
     private LocalDateTime appliedAt;
+
+    @Column(name = "decision_at")
+    private LocalDateTime decisionAt;
 
     public Application() {
     }
@@ -96,5 +99,13 @@ public class Application {
 
     public void setAppliedAt(LocalDateTime appliedAt) {
         this.appliedAt = appliedAt;
+    }
+
+    public LocalDateTime getDecisionAt() {
+        return decisionAt;
+    }
+
+    public void setDecisionAt(LocalDateTime decisionAt) {
+        this.decisionAt = decisionAt;
     }
 }

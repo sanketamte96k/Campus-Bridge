@@ -1,5 +1,6 @@
 import {
   Briefcase,
+  CalendarClock,
   ClipboardList,
   LayoutDashboard,
   SquarePlus,
@@ -13,10 +14,12 @@ import { Login } from '../pages/auth/Login';
 import { Register } from '../pages/auth/Register';
 import { Applicants } from '../pages/recruiter/Applicants';
 import { RecruiterDashboard } from '../pages/recruiter/Dashboard';
+import { RecruiterInterviews } from '../pages/recruiter/Interviews';
 import { MyJobs } from '../pages/recruiter/MyJobs';
 import { PostJob } from '../pages/recruiter/PostJob';
 import { Applications } from '../pages/student/Applications';
 import { StudentDashboard } from '../pages/student/Dashboard';
+import { StudentInterviews } from '../pages/student/Interviews';
 import { Jobs } from '../pages/student/Jobs';
 import { Profile } from '../pages/student/Profile';
 import { AuthRedirect, ProtectedRoute } from './ProtectedRoute';
@@ -28,6 +31,12 @@ export const studentNav: NavItem[] = [
     to: '/student/applications',
     label: 'Applications',
     icon: ClipboardList,
+    end: true,
+  },
+  {
+    to: '/student/interviews',
+    label: 'Interviews',
+    icon: CalendarClock,
     end: true,
   },
   { to: '/student/profile', label: 'Profile', icon: UserRound, end: true },
@@ -47,6 +56,12 @@ export const recruiterNav: NavItem[] = [
     isActive: (pathname: string) =>
       pathname.startsWith('/recruiter/jobs') &&
       pathname !== '/recruiter/jobs/new',
+  },
+  {
+    to: '/recruiter/interviews',
+    label: 'Interviews',
+    icon: CalendarClock,
+    end: true,
   },
   {
     to: '/recruiter/jobs/new',
@@ -78,6 +93,7 @@ export const router = createBrowserRouter([
           { index: true, element: <StudentDashboard /> },
           { path: 'jobs', element: <Jobs /> },
           { path: 'applications', element: <Applications /> },
+          { path: 'interviews', element: <StudentInterviews /> },
           { path: 'profile', element: <Profile /> },
         ],
       },
@@ -94,6 +110,7 @@ export const router = createBrowserRouter([
           { path: 'jobs', element: <MyJobs /> },
           { path: 'jobs/new', element: <PostJob /> },
           { path: 'jobs/:jobId/applicants', element: <Applicants /> },
+          { path: 'interviews', element: <RecruiterInterviews /> },
         ],
       },
     ],

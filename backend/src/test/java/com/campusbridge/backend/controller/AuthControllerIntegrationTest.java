@@ -134,6 +134,19 @@ class AuthControllerIntegrationTest {
     }
 
     @Test
+    @DisplayName("OPTIONS /api/auth/register should return valid CORS headers for origin http://localhost:5175")
+    void shouldReturnCorsHeadersForRegisterPreflight5175() throws Exception {
+        mockMvc.perform(options("/api/auth/register")
+                        .header("Origin", "http://localhost:5175")
+                        .header("Access-Control-Request-Method", "POST")
+                        .header("Access-Control-Request-Headers", "content-type"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5175"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"))
+                .andExpect(header().string("Access-Control-Allow-Methods", containsString("POST")));
+    }
+
+    @Test
     @DisplayName("POST /api/auth/register with Origin header should return CORS headers and create user")
     void shouldAllowRegistrationWithCorsHeader() throws Exception {
         String uniqueEmail = "cors_" + UUID.randomUUID().toString().substring(0, 8) + "@campusbridge.edu";

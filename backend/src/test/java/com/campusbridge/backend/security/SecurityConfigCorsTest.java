@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SecurityConfigCorsTest {
 
     @Test
-    @DisplayName("In dev profile, should automatically allow localhost 5173 and 5174")
+    @DisplayName("In dev profile, should automatically allow localhost 5173, 5174, and 5175")
     void shouldAllowDevOriginsInDevProfile() {
         MockEnvironment env = new MockEnvironment();
         env.setActiveProfiles("dev");
@@ -26,7 +26,11 @@ class SecurityConfigCorsTest {
         CorsConfiguration cors = source.getCorsConfiguration(new MockHttpServletRequest("GET", "/api/jobs"));
 
         assertThat(cors).isNotNull();
-        assertThat(cors.getAllowedOrigins()).containsExactlyInAnyOrder("http://localhost:5173", "http://localhost:5174");
+        assertThat(cors.getAllowedOrigins()).containsExactlyInAnyOrder(
+                "http://localhost:5173",
+                "http://localhost:5174",
+                "http://localhost:5175"
+        );
         assertThat(cors.getAllowCredentials()).isTrue();
     }
 
@@ -44,7 +48,11 @@ class SecurityConfigCorsTest {
 
         assertThat(cors).isNotNull();
         assertThat(cors.getAllowedOrigins()).containsExactly("https://campusbridge.edu", "https://admin.campusbridge.edu");
-        assertThat(cors.getAllowedOrigins()).doesNotContain("http://localhost:5173", "http://localhost:5174");
+        assertThat(cors.getAllowedOrigins()).doesNotContain(
+                "http://localhost:5173",
+                "http://localhost:5174",
+                "http://localhost:5175"
+        );
         assertThat(cors.getAllowCredentials()).isTrue();
     }
 
@@ -78,7 +86,11 @@ class SecurityConfigCorsTest {
 
         assertThat(cors).isNotNull();
         assertThat(cors.getAllowedOrigins()).containsExactly("https://campusbridge.edu");
-        assertThat(cors.getAllowedOrigins()).doesNotContain("http://localhost:5173", "http://localhost:5174");
+        assertThat(cors.getAllowedOrigins()).doesNotContain(
+                "http://localhost:5173",
+                "http://localhost:5174",
+                "http://localhost:5175"
+        );
     }
 
     @Test
@@ -94,7 +106,11 @@ class SecurityConfigCorsTest {
         CorsConfiguration cors = source.getCorsConfiguration(new MockHttpServletRequest("GET", "/api/jobs"));
 
         assertThat(cors).isNotNull();
-        assertThat(cors.getAllowedOrigins()).doesNotContain("http://localhost:5173", "http://localhost:5174");
+        assertThat(cors.getAllowedOrigins()).doesNotContain(
+                "http://localhost:5173",
+                "http://localhost:5174",
+                "http://localhost:5175"
+        );
         assertThat(cors.getAllowedOrigins()).isEmpty();
     }
 
@@ -110,6 +126,10 @@ class SecurityConfigCorsTest {
         CorsConfiguration cors = source.getCorsConfiguration(new MockHttpServletRequest("GET", "/api/jobs"));
 
         assertThat(cors).isNotNull();
-        assertThat(cors.getAllowedOrigins()).containsExactlyInAnyOrder("http://localhost:5173", "http://localhost:5174");
+        assertThat(cors.getAllowedOrigins()).containsExactlyInAnyOrder(
+                "http://localhost:5173",
+                "http://localhost:5174",
+                "http://localhost:5175"
+        );
     }
 }

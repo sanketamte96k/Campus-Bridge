@@ -8,16 +8,22 @@ public class ApplicationDto {
     private String userId;
     private ApplicationStatus status;
     private String appliedAt; // ISO 8601 string
+    private String decisionAt; // ISO 8601 string
 
     public ApplicationDto() {
     }
 
     public ApplicationDto(String id, String jobId, String userId, ApplicationStatus status, String appliedAt) {
+        this(id, jobId, userId, status, appliedAt, null);
+    }
+
+    public ApplicationDto(String id, String jobId, String userId, ApplicationStatus status, String appliedAt, String decisionAt) {
         this.id = id;
         this.jobId = jobId;
         this.userId = userId;
         this.status = status;
         this.appliedAt = appliedAt;
+        this.decisionAt = decisionAt;
     }
 
     public String getId() {
@@ -58,5 +64,13 @@ public class ApplicationDto {
 
     public void setAppliedAt(String appliedAt) {
         this.appliedAt = appliedAt;
+    }
+
+    public String getDecisionAt() {
+        return decisionAt;
+    }
+
+    public void setDecisionAt(String decisionAt) {
+        this.decisionAt = decisionAt;
     }
 }
