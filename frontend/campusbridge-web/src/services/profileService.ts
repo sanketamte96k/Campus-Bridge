@@ -1,11 +1,9 @@
 import apiClient from './apiClient';
 import type { StudentProfile } from '../types';
 
-export async function getProfile(userId: string): Promise<StudentProfile | null> {
+export async function getProfile(_userId: string): Promise<StudentProfile | null> {
   try {
-    const res = await apiClient.get<StudentProfile | null>(
-      `/api/students/${encodeURIComponent(userId)}/profile`
-    );
+    const res = await apiClient.get<StudentProfile | null>('/api/students/profile');
     if (!res.data || !res.data.branch) {
       return null;
     }

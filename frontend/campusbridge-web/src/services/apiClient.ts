@@ -2,7 +2,7 @@ import axios, { AxiosError } from 'axios';
 
 const envBaseUrl = import.meta.env.VITE_API_BASE_URL;
 const baseURL = typeof envBaseUrl === 'string'
-  ? envBaseUrl.trim()
+  ? envBaseUrl.trim().replace(/\/+$/, '')
   : (import.meta.env.DEV ? 'http://localhost:8080' : '');
 
 export const apiClient = axios.create({

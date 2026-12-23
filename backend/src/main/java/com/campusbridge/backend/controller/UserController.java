@@ -2,6 +2,7 @@ package com.campusbridge.backend.controller;
 
 import com.campusbridge.backend.dto.UserDto;
 import com.campusbridge.backend.entity.User;
+import com.campusbridge.backend.exception.ForbiddenException;
 import com.campusbridge.backend.security.UserPrincipal;
 import com.campusbridge.backend.service.AuthService;
 import org.springframework.http.ResponseEntity;
@@ -25,8 +26,14 @@ public class UserController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<UserDto> getUserById(@PathVariable String id) {
-        User user = authService.getUserById(id);
+    public ResponseEntity<UserDto> getUserById(
+            @PathVariable String id,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        if (principal == null || !principal.getId().equals(id)) {
+            throw new ForbiddenException("You do not have permission to view another user's account.");
+        }
+        User user = authService.getUserById(principal.getId());
         return ResponseEntity.ok(new UserDto(user.getId(), user.getName(), user.getEmail(), user.getRole()));
     }
 }

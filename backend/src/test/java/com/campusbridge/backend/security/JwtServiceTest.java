@@ -1,5 +1,7 @@
 package com.campusbridge.backend.security;
 
+import com.campusbridge.backend.entity.User;
+import com.campusbridge.backend.enums.Role;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -47,5 +49,24 @@ class JwtServiceTest {
     void shouldInitializeWhenJwtSecretIsValid() {
         String validSecret = "this-is-a-valid-test-secret-with-more-than-32-characters";
         assertDoesNotThrow(() -> new JwtService(validSecret, 86400000L));
+    }
+
+    @Test
+    @DisplayName("Should validate tokens signed with current secret and reject tokens signed with a previous secret")
+    void shouldAcceptCurrentSecretTokensAndRejectPreviousSecretTokens() {
+        String oldFakeSecret = "obviously-fake-previous-jwt-secret-key-at-least-32-chars";
+        String newFakeSecret = "obviously-fake-rotated-new-jwt-secret-key-at-least-96-characters-long-0123456789abcdef01234567";
+
+        JwtService oldJwtService = new JwtService(oldFakeSecret, 86400000L);
+        JwtService currentJwtService = new JwtService(newFakeSecret, 86400000L);
+
+        User user = new User("user-1", "Alex Rivera", "student@campusbridge.edu", "hash", Role.STUDENT);
+        UserPrincipal principal = new UserPrincipal(user);
+
+        String tokenFromOldSecret = oldJwtService.generateToken(principal);
+        String tokenFromNewSecret = currentJwtService.generateToken(principal);
+
+        assertTrue(currentJwtService.isTokenValid(tokenFromNewSecret, principal));
+        assertFalse(currentJwtService.isTokenValid(tokenFromOldSecret, principal));
     }
 }
