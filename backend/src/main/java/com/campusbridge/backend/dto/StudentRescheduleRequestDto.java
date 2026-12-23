@@ -1,5 +1,6 @@
 package com.campusbridge.backend.dto;
 
+import com.campusbridge.backend.enums.RescheduleReasonCategory;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -22,6 +23,11 @@ public class StudentRescheduleRequestDto {
     @Size(max = 500, message = "Reason must be at most 500 characters.")
     private String reason;
 
+    private RescheduleReasonCategory reasonCategory = RescheduleReasonCategory.OTHER;
+
+    @Size(max = 500, message = "Additional message must be at most 500 characters.")
+    private String additionalMessage;
+
     public LocalDate getProposedDate() { return proposedDate; }
     public void setProposedDate(LocalDate proposedDate) { this.proposedDate = proposedDate; }
 
@@ -33,4 +39,10 @@ public class StudentRescheduleRequestDto {
 
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
+
+    public RescheduleReasonCategory getReasonCategory() { return reasonCategory; }
+    public void setReasonCategory(RescheduleReasonCategory reasonCategory) { this.reasonCategory = reasonCategory; }
+
+    public String getAdditionalMessage() { return additionalMessage; }
+    public void setAdditionalMessage(String additionalMessage) { this.additionalMessage = additionalMessage; }
 }

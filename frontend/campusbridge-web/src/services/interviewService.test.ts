@@ -24,6 +24,7 @@ import {
   declineInterview,
   getRecruiterInterviews,
   getStudentInterviews,
+  proposeAlternativeSlot,
   rejectRescheduleRequest,
   requestInterviewReschedule,
   rescheduleInterview,
@@ -127,6 +128,22 @@ describe('interviewService and notificationService', () => {
       '/api/recruiter/interviews/int-1/reschedule-requests/req-1/reject',
       { reviewerNote: 'Slot fixed' }
     );
+
+    await proposeAlternativeSlot('int-1', 'req-1', {
+      alternativeDate: '2026-06-28',
+      alternativeStartTime: '16:00',
+      alternativeEndTime: '17:00',
+      reviewerNote: 'Proposing afternoon slot',
+    });
+    expect(postMock).toHaveBeenCalledWith(
+      '/api/recruiter/interviews/int-1/reschedule-requests/req-1/propose-alternative',
+      {
+        alternativeDate: '2026-06-28',
+        alternativeStartTime: '16:00',
+        alternativeEndTime: '17:00',
+        reviewerNote: 'Proposing afternoon slot',
+      }
+    );
   });
 
   it('calls student interview endpoints properly', async () => {
@@ -149,7 +166,9 @@ describe('interviewService and notificationService', () => {
       proposedDate: '2026-06-25',
       proposedStartTime: '15:00',
       proposedEndTime: '16:00',
+      reasonCategory: 'EXAM_COMMITMENT',
       reason: 'Exam overlap',
+      additionalMessage: 'Any afternoon slot works',
     });
     expect(postMock).toHaveBeenCalledWith(
       '/api/student/interviews/int-1/reschedule-request',

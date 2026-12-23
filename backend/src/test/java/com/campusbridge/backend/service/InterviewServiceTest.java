@@ -199,12 +199,12 @@ class InterviewServiceTest {
 
         when(interviewRepository.findById("int-1")).thenReturn(Optional.of(interview));
         when(applicationRepository.findById("app-1")).thenReturn(Optional.of(shortlistedApp));
-        when(rescheduleRepository.findByInterviewIdAndStatus("int-1", RescheduleRequestStatus.PENDING))
-                .thenReturn(Collections.emptyList());
+        when(rescheduleRepository.existsByInterviewIdAndStatus("int-1", RescheduleRequestStatus.PENDING))
+                .thenReturn(false);
         when(interviewRepository.save(any(Interview.class))).thenAnswer(inv -> inv.getArgument(0));
         when(applicationRepository.findAllById(any())).thenReturn(List.of(shortlistedApp));
         when(jobRepository.findAllById(any())).thenReturn(List.of(recruiterJob));
-        when(userRepository.findAllById(any())).thenReturn(List.of(recruiterUser));
+        when(userRepository.findAllById(any())).thenReturn(List.of(studentUser, recruiterUser));
         when(rescheduleRepository.findByInterviewIdInOrderByCreatedAtDesc(any())).thenReturn(Collections.emptyList());
         when(feedbackRepository.findByInterviewIdIn(any())).thenReturn(Collections.emptyList());
 
@@ -212,7 +212,9 @@ class InterviewServiceTest {
         req.setProposedDate(LocalDate.now().plusDays(5));
         req.setProposedStartTime(LocalTime.of(15, 0));
         req.setProposedEndTime(LocalTime.of(16, 0));
+        req.setReasonCategory(RescheduleReasonCategory.EXAM_COMMITMENT);
         req.setReason("College exam clash");
+        req.setAdditionalMessage("Available any time after 2 PM on Friday.");
 
         StudentInterviewDto dto = interviewService.requestReschedule("int-1", req, "student-1");
 
@@ -220,8 +222,27 @@ class InterviewServiceTest {
         assertEquals(originalDate, interview.getInterviewDate());
         assertEquals(originalStart, interview.getStartTime());
         assertEquals(originalEnd, interview.getEndTime());
+
+        org.mockito.ArgumentCaptor<InterviewRescheduleRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(InterviewRescheduleRequest.class);
+        verify(rescheduleRepository).save(captor.capture());
+        InterviewRescheduleRequest savedReq = captor.getValue();
+        assertEquals(originalDate, savedReq.getOriginalDate());
+        assertEquals(originalStart, savedReq.getOriginalStartTime());
+        assertEquals(originalEnd, savedReq.getOriginalEndTime());
+        assertEquals(RescheduleReasonCategory.EXAM_COMMITMENT, savedReq.getReasonCategory());
+        assertEquals("Available any time after 2 PM on Friday.", savedReq.getAdditionalMessage());
+
         verify(notificationService).createNotification(
                 eq("recruiter-1"),
+                eq(NotificationType.RESCHEDULE_REQUESTED),
+                anyString(),
+                anyString(),
+                eq("app-1"),
+                eq("int-1")
+        );
+        verify(notificationService).createNotification(
+                eq("student-1"),
                 eq(NotificationType.RESCHEDULE_REQUESTED),
                 anyString(),
                 anyString(),
@@ -252,5 +273,161 @@ class InterviewServiceTest {
 
         assertThrows(BadRequestException.class,
                 () -> interviewService.submitFeedback("int-1", fb, "recruiter-1"));
+    }
+
+    @Test
+    @DisplayName("Prevents duplicate pending reschedule requests and invalid statuses or dates")
+    void shouldRejectDuplicateOrInvalidRescheduleRequests() {
+        Interview confirmed = new Interview();
+        confirmed.setId("int-1");
+        confirmed.setApplicationId("app-1");
+        confirmed.setRecruiterId("recruiter-1");
+        confirmed.setInterviewDate(LocalDate.now().plusDays(2));
+        confirmed.setStartTime(LocalTime.of(10, 0));
+        confirmed.setEndTime(LocalTime.of(11, 0));
+        confirmed.setTimezone("Asia/Kolkata");
+        confirmed.setStatus(InterviewStatus.CONFIRMED);
+
+        when(interviewRepository.findById("int-1")).thenReturn(Optional.of(confirmed));
+        when(applicationRepository.findById("app-1")).thenReturn(Optional.of(shortlistedApp));
+        when(rescheduleRepository.existsByInterviewIdAndStatus("int-1", RescheduleRequestStatus.PENDING))
+                .thenReturn(true);
+
+        StudentRescheduleRequestDto req = new StudentRescheduleRequestDto();
+        req.setProposedDate(LocalDate.now().plusDays(4));
+        req.setProposedStartTime(LocalTime.of(11, 0));
+        req.setProposedEndTime(LocalTime.of(12, 0));
+        req.setReasonCategory(RescheduleReasonCategory.EMERGENCY);
+        req.setReason("Family medical emergency");
+
+        assertThrows(BadRequestException.class,
+                () -> interviewService.requestReschedule("int-1", req, "student-1"));
+
+        // Past date rejected when no pending request exists
+        when(rescheduleRepository.existsByInterviewIdAndStatus("int-1", RescheduleRequestStatus.PENDING))
+                .thenReturn(false);
+        req.setProposedDate(LocalDate.now().minusDays(1));
+        assertThrows(BadRequestException.class,
+                () -> interviewService.requestReschedule("int-1", req, "student-1"));
+
+        // Completed interview cannot be rescheduled
+        confirmed.setStatus(InterviewStatus.COMPLETED);
+        req.setProposedDate(LocalDate.now().plusDays(4));
+        assertThrows(BadRequestException.class,
+                () -> interviewService.requestReschedule("int-1", req, "student-1"));
+    }
+
+    @Test
+    @DisplayName("Preserves original slot on rejection and marks ALTERNATIVE_PROPOSED when recruiter proposes another slot")
+    void shouldHandleRejectionAndAlternativeProposalWithAuditHistory() {
+        LocalDate originalDate = LocalDate.now().plusDays(3);
+        LocalTime originalStart = LocalTime.of(10, 0);
+        LocalTime originalEnd = LocalTime.of(11, 0);
+
+        Interview interview = new Interview();
+        interview.setId("int-1");
+        interview.setApplicationId("app-1");
+        interview.setRecruiterId("recruiter-1");
+        interview.setTitle("Technical Round");
+        interview.setInterviewDate(originalDate);
+        interview.setStartTime(originalStart);
+        interview.setEndTime(originalEnd);
+        interview.setTimezone("Asia/Kolkata");
+        interview.setInterviewMode(InterviewMode.ONLINE);
+        interview.setMeetingUrl("https://meet.google.com/abc");
+        interview.setInterviewRound(InterviewRound.TECHNICAL);
+        interview.setStatus(InterviewStatus.RESCHEDULE_REQUESTED);
+
+        InterviewRescheduleRequest pendingReq = new InterviewRescheduleRequest();
+        pendingReq.setId("req-1");
+        pendingReq.setInterviewId("int-1");
+        pendingReq.setRequestedBy("student-1");
+        pendingReq.setOriginalDate(originalDate);
+        pendingReq.setOriginalStartTime(originalStart);
+        pendingReq.setOriginalEndTime(originalEnd);
+        pendingReq.setProposedDate(LocalDate.now().plusDays(5));
+        pendingReq.setProposedStartTime(LocalTime.of(14, 0));
+        pendingReq.setProposedEndTime(LocalTime.of(15, 0));
+        pendingReq.setReasonCategory(RescheduleReasonCategory.MEDICAL);
+        pendingReq.setReason("Clinic appointment");
+        pendingReq.setStatus(RescheduleRequestStatus.PENDING);
+
+        when(interviewRepository.findById("int-1")).thenReturn(Optional.of(interview));
+        when(applicationRepository.findById("app-1")).thenReturn(Optional.of(shortlistedApp));
+        when(jobRepository.findById("job-1")).thenReturn(Optional.of(recruiterJob));
+        when(rescheduleRepository.findById("req-1")).thenReturn(Optional.of(pendingReq));
+        when(interviewRepository.save(any(Interview.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(applicationRepository.findAllById(any())).thenReturn(List.of(shortlistedApp));
+        when(jobRepository.findAllById(any())).thenReturn(List.of(recruiterJob));
+        when(userRepository.findAllById(any())).thenReturn(List.of(studentUser));
+        when(rescheduleRepository.findByInterviewIdInOrderByCreatedAtDesc(any())).thenReturn(List.of(pendingReq));
+        when(feedbackRepository.findByInterviewIdIn(any())).thenReturn(Collections.emptyList());
+
+        ReviewRescheduleRequestDto rejectDto = new ReviewRescheduleRequestDto();
+        rejectDto.setReviewerNote("Panel unavailable on that date.");
+
+        RecruiterInterviewDto rejectedRes = interviewService.rejectRescheduleRequest("int-1", "req-1", rejectDto, "recruiter-1");
+
+        assertEquals(InterviewStatus.PENDING_RESPONSE, rejectedRes.getStatus());
+        assertEquals(originalDate, interview.getInterviewDate());
+        assertEquals(RescheduleRequestStatus.REJECTED, pendingReq.getStatus());
+        assertEquals("Panel unavailable on that date.", pendingReq.getReviewerNote());
+        assertNotNull(pendingReq.getReviewedAt());
+        verify(notificationService).createNotification(
+                eq("student-1"),
+                eq(NotificationType.RESCHEDULE_REJECTED),
+                anyString(),
+                anyString(),
+                eq("app-1"),
+                eq("int-1")
+        );
+
+        // Now test recruiter proposing alternative date/time without overwriting original schedule until student confirms
+        pendingReq.setStatus(RescheduleRequestStatus.PENDING);
+        pendingReq.setReviewedAt(null);
+        interview.setStatus(InterviewStatus.RESCHEDULE_REQUESTED);
+
+        LocalDate altDate = LocalDate.now().plusDays(7);
+        ProposeAlternativeRequestDto altDto = new ProposeAlternativeRequestDto();
+        altDto.setAlternativeDate(altDate);
+        altDto.setAlternativeStartTime(LocalTime.of(16, 0));
+        altDto.setAlternativeEndTime(LocalTime.of(17, 0));
+        altDto.setReviewerNote("How about next Monday afternoon?");
+
+        RecruiterInterviewDto altRes = interviewService.proposeAlternativeForReschedule("int-1", "req-1", altDto, "recruiter-1");
+
+        assertEquals(InterviewStatus.RESCHEDULE_REQUESTED, altRes.getStatus());
+        assertEquals(originalDate, interview.getInterviewDate());
+        assertEquals(altDate, pendingReq.getAlternativeDate());
+        assertEquals(RescheduleRequestStatus.ALTERNATIVE_PROPOSED, pendingReq.getStatus());
+        assertEquals("How about next Monday afternoon?", pendingReq.getReviewerNote());
+        assertNotNull(pendingReq.getReviewedAt());
+        assertNull(pendingReq.getFinalConfirmedAt());
+        verify(notificationService).createNotification(
+                eq("student-1"),
+                eq(NotificationType.RESCHEDULE_ALTERNATIVE_PROPOSED),
+                anyString(),
+                anyString(),
+                eq("app-1"),
+                eq("int-1")
+        );
+
+        // Student confirms alternative -> interview date updates and finalConfirmedAt recorded
+        when(rescheduleRepository.findByInterviewIdAndStatus("int-1", RescheduleRequestStatus.ALTERNATIVE_PROPOSED))
+                .thenReturn(List.of(pendingReq));
+        when(userRepository.findAllById(any())).thenReturn(List.of(studentUser, recruiterUser));
+
+        StudentInterviewDto confirmedAlt = interviewService.acceptInterview("int-1", "student-1");
+        assertEquals(InterviewStatus.CONFIRMED, confirmedAlt.getStatus());
+        assertEquals(altDate, interview.getInterviewDate());
+        assertNotNull(pendingReq.getFinalConfirmedAt());
+        verify(notificationService, times(2)).createNotification(
+                anyString(),
+                eq(NotificationType.INTERVIEW_ACCEPTED),
+                anyString(),
+                anyString(),
+                eq("app-1"),
+                eq("int-1")
+        );
     }
 }

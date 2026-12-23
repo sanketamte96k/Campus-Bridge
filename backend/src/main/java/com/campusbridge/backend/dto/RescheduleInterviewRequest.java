@@ -32,6 +32,9 @@ public class RescheduleInterviewRequest {
     @Size(max = 2000, message = "Instructions must be at most 2000 characters.")
     private String instructions;
 
+    @Size(max = 500, message = "Reviewer note must be at most 500 characters.")
+    private String reviewerNote;
+
     public LocalDate getInterviewDate() { return interviewDate; }
     public void setInterviewDate(LocalDate interviewDate) { this.interviewDate = interviewDate; }
 
@@ -55,4 +58,7 @@ public class RescheduleInterviewRequest {
 
     public String getInstructions() { return instructions; }
     public void setInstructions(String instructions) { this.instructions = instructions; }
+
+    public String getReviewerNote() { return reviewerNote; }
+    public void setReviewerNote(String reviewerNote) { this.reviewerNote = reviewerNote; }
 }

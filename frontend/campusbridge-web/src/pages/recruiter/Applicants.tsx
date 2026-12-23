@@ -23,6 +23,7 @@ import {
   useApproveRescheduleRequest,
   useCancelInterview,
   useCompleteInterview,
+  useProposeAlternativeSlot,
   useRecruiterInterviews,
   useRejectRescheduleRequest,
   useRescheduleInterview,
@@ -125,6 +126,7 @@ export function Applicants(): ReactElement {
   const feedbackMutation = useSubmitInterviewFeedback();
   const approveRescheduleMutation = useApproveRescheduleRequest();
   const rejectRescheduleMutation = useRejectRescheduleRequest();
+  const proposeAlternativeMutation = useProposeAlternativeSlot();
 
   const [updatingAppId, setUpdatingAppId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -289,7 +291,8 @@ export function Applicants(): ReactElement {
     completeMutation.isPending ||
     feedbackMutation.isPending ||
     approveRescheduleMutation.isPending ||
-    rejectRescheduleMutation.isPending;
+    rejectRescheduleMutation.isPending ||
+    proposeAlternativeMutation.isPending;
 
   const errorMessage =
     (appsError instanceof Error ? appsError.message : null) ||
@@ -672,6 +675,22 @@ export function Applicants(): ReactElement {
                 err instanceof Error
                   ? err.message
                   : 'Unable to reject reschedule request.'
+              );
+            }
+          }}
+          onProposeAlternative={async (interviewId, requestId, payload) => {
+            setActionError(null);
+            try {
+              await proposeAlternativeMutation.mutateAsync({
+                interviewId,
+                requestId,
+                payload,
+              });
+            } catch (err) {
+              setActionError(
+                err instanceof Error
+                  ? err.message
+                  : 'Unable to propose alternative interview time.'
               );
             }
           }}

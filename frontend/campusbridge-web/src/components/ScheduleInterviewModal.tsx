@@ -140,6 +140,7 @@ function ScheduleInterviewModalContent({
       ? (existingInterview.instructions ?? '')
       : ''
   );
+  const [reviewerNote, setReviewerNote] = useState('');
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const handleSubmit = async (event: FormEvent) => {
@@ -177,6 +178,7 @@ function ScheduleInterviewModalContent({
         meetingUrl: interviewMode === 'ONLINE' ? meetingUrl.trim() : null,
         venue: interviewMode === 'OFFLINE' ? venue.trim() : null,
         instructions: instructions.trim() || null,
+        reviewerNote: reviewerNote.trim() || null,
       };
       const error = validateRescheduleInterview(
         payload,
@@ -440,6 +442,25 @@ function ScheduleInterviewModalContent({
               className="mt-1 w-full rounded-md border border-line px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
             />
           </div>
+
+          {mode === 'reschedule' && (
+            <div>
+              <label
+                htmlFor="reschedule-reviewer-note"
+                className="block text-xs font-semibold text-ink"
+              >
+                Message / explanation to student (optional)
+              </label>
+              <input
+                id="reschedule-reviewer-note"
+                type="text"
+                value={reviewerNote}
+                onChange={(e) => setReviewerNote(e.target.value)}
+                placeholder="Proposing an alternative slot that works for our interview panel."
+                className="mt-1 w-full rounded-md border border-line px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+              />
+            </div>
+          )}
 
           {(validationError || errorMessage) && (
             <div

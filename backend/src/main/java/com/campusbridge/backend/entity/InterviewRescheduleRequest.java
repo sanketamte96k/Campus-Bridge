@@ -1,5 +1,6 @@
 package com.campusbridge.backend.entity;
 
+import com.campusbridge.backend.enums.RescheduleReasonCategory;
 import com.campusbridge.backend.enums.RescheduleRequestStatus;
 import jakarta.persistence.*;
 import java.time.LocalDate;
@@ -27,6 +28,15 @@ public class InterviewRescheduleRequest {
     @Column(name = "requested_by", nullable = false, length = 36)
     private String requestedBy;
 
+    @Column(name = "original_date")
+    private LocalDate originalDate;
+
+    @Column(name = "original_start_time")
+    private LocalTime originalStartTime;
+
+    @Column(name = "original_end_time")
+    private LocalTime originalEndTime;
+
     @Column(name = "proposed_date", nullable = false)
     private LocalDate proposedDate;
 
@@ -36,11 +46,27 @@ public class InterviewRescheduleRequest {
     @Column(name = "proposed_end_time", nullable = false)
     private LocalTime proposedEndTime;
 
+    @Column(name = "alternative_date")
+    private LocalDate alternativeDate;
+
+    @Column(name = "alternative_start_time")
+    private LocalTime alternativeStartTime;
+
+    @Column(name = "alternative_end_time")
+    private LocalTime alternativeEndTime;
+
     @Column(nullable = false, length = 500)
     private String reason;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(name = "reason_category", nullable = false, length = 40)
+    private RescheduleReasonCategory reasonCategory;
+
+    @Column(name = "additional_message", length = 500)
+    private String additionalMessage;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 30)
     private RescheduleRequestStatus status;
 
     @Column(name = "reviewer_note", length = 500)
@@ -51,6 +77,9 @@ public class InterviewRescheduleRequest {
 
     @Column(name = "reviewed_at")
     private LocalDateTime reviewedAt;
+
+    @Column(name = "final_confirmed_at")
+    private LocalDateTime finalConfirmedAt;
 
     public InterviewRescheduleRequest() {
     }
@@ -66,6 +95,9 @@ public class InterviewRescheduleRequest {
         if (this.status == null) {
             this.status = RescheduleRequestStatus.PENDING;
         }
+        if (this.reasonCategory == null) {
+            this.reasonCategory = RescheduleReasonCategory.OTHER;
+        }
     }
 
     public String getId() { return id; }
@@ -77,6 +109,15 @@ public class InterviewRescheduleRequest {
     public String getRequestedBy() { return requestedBy; }
     public void setRequestedBy(String requestedBy) { this.requestedBy = requestedBy; }
 
+    public LocalDate getOriginalDate() { return originalDate; }
+    public void setOriginalDate(LocalDate originalDate) { this.originalDate = originalDate; }
+
+    public LocalTime getOriginalStartTime() { return originalStartTime; }
+    public void setOriginalStartTime(LocalTime originalStartTime) { this.originalStartTime = originalStartTime; }
+
+    public LocalTime getOriginalEndTime() { return originalEndTime; }
+    public void setOriginalEndTime(LocalTime originalEndTime) { this.originalEndTime = originalEndTime; }
+
     public LocalDate getProposedDate() { return proposedDate; }
     public void setProposedDate(LocalDate proposedDate) { this.proposedDate = proposedDate; }
 
@@ -86,8 +127,23 @@ public class InterviewRescheduleRequest {
     public LocalTime getProposedEndTime() { return proposedEndTime; }
     public void setProposedEndTime(LocalTime proposedEndTime) { this.proposedEndTime = proposedEndTime; }
 
+    public LocalDate getAlternativeDate() { return alternativeDate; }
+    public void setAlternativeDate(LocalDate alternativeDate) { this.alternativeDate = alternativeDate; }
+
+    public LocalTime getAlternativeStartTime() { return alternativeStartTime; }
+    public void setAlternativeStartTime(LocalTime alternativeStartTime) { this.alternativeStartTime = alternativeStartTime; }
+
+    public LocalTime getAlternativeEndTime() { return alternativeEndTime; }
+    public void setAlternativeEndTime(LocalTime alternativeEndTime) { this.alternativeEndTime = alternativeEndTime; }
+
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
+
+    public RescheduleReasonCategory getReasonCategory() { return reasonCategory; }
+    public void setReasonCategory(RescheduleReasonCategory reasonCategory) { this.reasonCategory = reasonCategory; }
+
+    public String getAdditionalMessage() { return additionalMessage; }
+    public void setAdditionalMessage(String additionalMessage) { this.additionalMessage = additionalMessage; }
 
     public RescheduleRequestStatus getStatus() { return status; }
     public void setStatus(RescheduleRequestStatus status) { this.status = status; }
@@ -100,4 +156,7 @@ public class InterviewRescheduleRequest {
 
     public LocalDateTime getReviewedAt() { return reviewedAt; }
     public void setReviewedAt(LocalDateTime reviewedAt) { this.reviewedAt = reviewedAt; }
+
+    public LocalDateTime getFinalConfirmedAt() { return finalConfirmedAt; }
+    public void setFinalConfirmedAt(LocalDateTime finalConfirmedAt) { this.finalConfirmedAt = finalConfirmedAt; }
 }

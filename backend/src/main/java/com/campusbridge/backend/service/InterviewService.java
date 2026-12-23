@@ -200,8 +200,19 @@ public class InterviewService {
                 request.getVenue() != null ? request.getVenue() : interview.getVenue()
         );
 
-        // Close any open reschedule requests as superseded
-        closePendingRescheduleRequests(interviewId, RescheduleRequestStatus.REJECTED, "Superseded by recruiter reschedule.");
+        // Handle open reschedule requests cleanly: preserve history & distinguish alternative proposals
+        List<InterviewRescheduleRequest> pendingRequests = rescheduleRepository.findByInterviewIdAndStatus(
+                interviewId,
+                RescheduleRequestStatus.PENDING
+        );
+        boolean hadPendingRequest = !pendingRequests.isEmpty();
+        if (hadPendingRequest) {
+            String customNote = trimOrNull(request.getReviewerNote());
+            String proposalSummary = "Alternative time proposed: " + request.getInterviewDate()
+                    + " (" + formatTime(request.getStartTime()) + "-" + formatTime(request.getEndTime()) + ")";
+            String noteToStore = customNote != null ? customNote : proposalSummary;
+            closePendingRescheduleRequests(interviewId, RescheduleRequestStatus.ALTERNATIVE_PROPOSED, noteToStore);
+        }
 
         interview.setInterviewDate(request.getInterviewDate());
         interview.setStartTime(request.getStartTime());
@@ -225,16 +236,32 @@ public class InterviewService {
         Job job = jobRepository.findById(application.getJobId()).orElse(null);
         String jobTitle = job != null ? job.getTitle() : "your application";
 
-        notificationService.createNotification(
-                application.getUserId(),
-                NotificationType.INTERVIEW_RESCHEDULED,
-                "Interview rescheduled: " + jobTitle,
-                "Your interview (" + saved.getTitle() + ") has been moved to "
-                        + saved.getInterviewDate() + " at " + formatTime(saved.getStartTime())
-                        + " (" + saved.getTimezone() + "). Please confirm.",
-                application.getId(),
-                saved.getId()
-        );
+        if (hadPendingRequest) {
+            String noteSuffix = trimOrNull(request.getReviewerNote()) != null
+                    ? " Note: " + trimOrNull(request.getReviewerNote())
+                    : "";
+            notificationService.createNotification(
+                    application.getUserId(),
+                    NotificationType.RESCHEDULE_ALTERNATIVE_PROPOSED,
+                    "Alternative interview time proposed: " + jobTitle,
+                    "Your reschedule request was reviewed and the recruiter proposed "
+                            + saved.getInterviewDate() + " at " + formatTime(saved.getStartTime())
+                            + "-" + formatTime(saved.getEndTime()) + " (" + saved.getTimezone() + ")." + noteSuffix,
+                    application.getId(),
+                    saved.getId()
+            );
+        } else {
+            notificationService.createNotification(
+                    application.getUserId(),
+                    NotificationType.INTERVIEW_RESCHEDULED,
+                    "Interview rescheduled: " + jobTitle,
+                    "Your interview (" + saved.getTitle() + ") has been moved to "
+                            + saved.getInterviewDate() + " at " + formatTime(saved.getStartTime())
+                            + " (" + saved.getTimezone() + "). Please confirm.",
+                    application.getId(),
+                    saved.getId()
+            );
+        }
 
         return hydrateRecruiterDtos(List.of(saved)).get(0);
     }
@@ -389,8 +416,10 @@ public class InterviewService {
         ZoneId zoneId = resolveZoneId(interview.getTimezone());
         validateDateTimeSlot(req.getProposedDate(), req.getProposedStartTime(), req.getProposedEndTime(), zoneId, true);
 
+        LocalDateTime now = LocalDateTime.now();
         req.setStatus(RescheduleRequestStatus.APPROVED);
-        req.setReviewedAt(LocalDateTime.now());
+        req.setReviewedAt(now);
+        req.setFinalConfirmedAt(now);
         req.setReviewerNote(reviewDto != null ? trimOrNull(reviewDto.getReviewerNote()) : null);
         rescheduleRepository.save(req);
 
@@ -398,7 +427,7 @@ public class InterviewService {
         interview.setStartTime(req.getProposedStartTime());
         interview.setEndTime(req.getProposedEndTime());
         interview.setStatus(InterviewStatus.CONFIRMED);
-        interview.setRespondedAt(LocalDateTime.now());
+        interview.setRespondedAt(now);
         interviewRepository.save(interview);
 
         application.setStatus(ApplicationStatus.INTERVIEW_CONFIRMED);
@@ -470,6 +499,74 @@ public class InterviewService {
         return hydrateRecruiterDtos(List.of(interview)).get(0);
     }
 
+    @Transactional
+    public RecruiterInterviewDto proposeAlternativeForReschedule(
+            String interviewId,
+            String requestId,
+            ProposeAlternativeRequestDto request,
+            String recruiterId
+    ) {
+        Interview interview = interviewRepository.findById(interviewId)
+                .orElseThrow(() -> new ResourceNotFoundException("Interview not found."));
+        Application application = verifyRecruiterOwnsInterview(interview, recruiterId);
+
+        InterviewRescheduleRequest req = rescheduleRepository.findById(requestId)
+                .orElseThrow(() -> new ResourceNotFoundException("Reschedule request not found."));
+
+        if (!req.getInterviewId().equals(interviewId)) {
+            throw new BadRequestException("Reschedule request does not belong to this interview.");
+        }
+        if (req.getStatus() != RescheduleRequestStatus.PENDING) {
+            throw new BadRequestException("Only pending reschedule requests can receive an alternative proposal.");
+        }
+
+        ZoneId zoneId = resolveZoneId(interview.getTimezone());
+        validateDateTimeSlot(
+                request.getAlternativeDate(),
+                request.getAlternativeStartTime(),
+                request.getAlternativeEndTime(),
+                zoneId,
+                true
+        );
+
+        if (req.getOriginalDate() == null) {
+            req.setOriginalDate(interview.getInterviewDate());
+            req.setOriginalStartTime(interview.getStartTime());
+            req.setOriginalEndTime(interview.getEndTime());
+        }
+        req.setAlternativeDate(request.getAlternativeDate());
+        req.setAlternativeStartTime(request.getAlternativeStartTime());
+        req.setAlternativeEndTime(request.getAlternativeEndTime());
+        req.setStatus(RescheduleRequestStatus.ALTERNATIVE_PROPOSED);
+        req.setReviewedAt(LocalDateTime.now());
+        req.setReviewerNote(trimOrNull(request.getReviewerNote()));
+        rescheduleRepository.save(req);
+
+        // Keep original interview schedule unchanged until the student confirms the alternative slot
+        interview.setStatus(InterviewStatus.RESCHEDULE_REQUESTED);
+        interviewRepository.save(interview);
+
+        application.setStatus(ApplicationStatus.INTERVIEW_SCHEDULED);
+        applicationRepository.save(application);
+
+        Job job = jobRepository.findById(application.getJobId()).orElse(null);
+        String jobTitle = job != null ? job.getTitle() : "your interview";
+        String noteSuffix = req.getReviewerNote() != null ? " Note: " + req.getReviewerNote() : "";
+
+        notificationService.createNotification(
+                application.getUserId(),
+                NotificationType.RESCHEDULE_ALTERNATIVE_PROPOSED,
+                "Alternative interview time proposed: " + jobTitle,
+                "Recruiter proposed an alternative slot: " + req.getAlternativeDate() + " at "
+                        + formatTime(req.getAlternativeStartTime()) + "-" + formatTime(req.getAlternativeEndTime())
+                        + " (" + interview.getTimezone() + "). Please confirm to update your schedule." + noteSuffix,
+                application.getId(),
+                interview.getId()
+        );
+
+        return hydrateRecruiterDtos(List.of(interview)).get(0);
+    }
+
     // ==================== STUDENT OPERATIONS ====================
 
     @Transactional(readOnly = true)
@@ -502,12 +599,41 @@ public class InterviewService {
             throw new BadRequestException("This interview invitation cannot be accepted in its current state.");
         }
 
+        LocalDateTime now = LocalDateTime.now();
+        boolean confirmedAlternativeSchedule = false;
+
         if (interview.getStatus() == InterviewStatus.RESCHEDULE_REQUESTED) {
-            closePendingRescheduleRequests(interviewId, RescheduleRequestStatus.REJECTED, "Student accepted original schedule.");
+            List<InterviewRescheduleRequest> altProposals = rescheduleRepository.findByInterviewIdAndStatus(
+                    interviewId,
+                    RescheduleRequestStatus.ALTERNATIVE_PROPOSED
+            );
+            Optional<InterviewRescheduleRequest> openAlt = altProposals.stream()
+                    .filter(r -> r.getFinalConfirmedAt() == null && r.getAlternativeDate() != null)
+                    .max(Comparator.comparing(InterviewRescheduleRequest::getReviewedAt, Comparator.nullsLast(Comparator.naturalOrder())));
+
+            if (openAlt.isPresent()) {
+                InterviewRescheduleRequest altReq = openAlt.get();
+                ZoneId zoneId = resolveZoneId(interview.getTimezone());
+                validateDateTimeSlot(
+                        altReq.getAlternativeDate(),
+                        altReq.getAlternativeStartTime(),
+                        altReq.getAlternativeEndTime(),
+                        zoneId,
+                        true
+                );
+                interview.setInterviewDate(altReq.getAlternativeDate());
+                interview.setStartTime(altReq.getAlternativeStartTime());
+                interview.setEndTime(altReq.getAlternativeEndTime());
+                altReq.setFinalConfirmedAt(now);
+                rescheduleRepository.save(altReq);
+                confirmedAlternativeSchedule = true;
+            } else {
+                closePendingRescheduleRequests(interviewId, RescheduleRequestStatus.REJECTED, "Student accepted original schedule.");
+            }
         }
 
         interview.setStatus(InterviewStatus.CONFIRMED);
-        interview.setRespondedAt(LocalDateTime.now());
+        interview.setRespondedAt(now);
         interviewRepository.save(interview);
 
         application.setStatus(ApplicationStatus.INTERVIEW_CONFIRMED);
@@ -515,16 +641,30 @@ public class InterviewService {
 
         User student = userRepository.findById(studentId).orElse(null);
         String studentName = student != null ? student.getName() : "A candidate";
+        Job job = jobRepository.findById(application.getJobId()).orElse(null);
+        String jobTitle = job != null ? job.getTitle() : "your interview";
 
         notificationService.createNotification(
                 interview.getRecruiterId(),
                 NotificationType.INTERVIEW_ACCEPTED,
                 "Interview confirmed by " + studentName,
-                studentName + " accepted \"" + interview.getTitle() + "\" scheduled for "
+                studentName + " confirmed \"" + interview.getTitle() + "\" scheduled for "
                         + interview.getInterviewDate() + " at " + formatTime(interview.getStartTime()) + ".",
                 application.getId(),
                 interview.getId()
         );
+
+        if (confirmedAlternativeSchedule) {
+            notificationService.createNotification(
+                    studentId,
+                    NotificationType.INTERVIEW_ACCEPTED,
+                    "Updated interview schedule confirmed: " + jobTitle,
+                    "Your updated schedule for \"" + interview.getTitle() + "\" is confirmed for "
+                            + interview.getInterviewDate() + " at " + formatTime(interview.getStartTime()) + ".",
+                    application.getId(),
+                    interview.getId()
+            );
+        }
 
         return hydrateStudentDtos(List.of(interview)).get(0);
     }
@@ -582,6 +722,10 @@ public class InterviewService {
             throw new BadRequestException("Rescheduling can only be requested for pending or confirmed invitations.");
         }
 
+        if (rescheduleRepository.existsByInterviewIdAndStatus(interviewId, RescheduleRequestStatus.PENDING)) {
+            throw new BadRequestException("A reschedule request is already pending review for this interview.");
+        }
+
         ZoneId zoneId = resolveZoneId(interview.getTimezone());
         validateDateTimeSlot(
                 request.getProposedDate(),
@@ -591,15 +735,20 @@ public class InterviewService {
                 true
         );
 
-        closePendingRescheduleRequests(interviewId, RescheduleRequestStatus.REJECTED, "Replaced by a newer reschedule request.");
-
         InterviewRescheduleRequest rescheduleReq = new InterviewRescheduleRequest();
         rescheduleReq.setInterviewId(interviewId);
         rescheduleReq.setRequestedBy(studentId);
+        rescheduleReq.setOriginalDate(interview.getInterviewDate());
+        rescheduleReq.setOriginalStartTime(interview.getStartTime());
+        rescheduleReq.setOriginalEndTime(interview.getEndTime());
         rescheduleReq.setProposedDate(request.getProposedDate());
         rescheduleReq.setProposedStartTime(request.getProposedStartTime());
         rescheduleReq.setProposedEndTime(request.getProposedEndTime());
+        rescheduleReq.setReasonCategory(
+                request.getReasonCategory() != null ? request.getReasonCategory() : RescheduleReasonCategory.OTHER
+        );
         rescheduleReq.setReason(request.getReason().trim());
+        rescheduleReq.setAdditionalMessage(trimOrNull(request.getAdditionalMessage()));
         rescheduleReq.setStatus(RescheduleRequestStatus.PENDING);
         rescheduleRepository.save(rescheduleReq);
 
@@ -613,13 +762,29 @@ public class InterviewService {
 
         User student = userRepository.findById(studentId).orElse(null);
         String studentName = student != null ? student.getName() : "A candidate";
+        Job job = jobRepository.findById(application.getJobId()).orElse(null);
+        String jobTitle = job != null ? job.getTitle() : "your interview";
 
         notificationService.createNotification(
                 interview.getRecruiterId(),
                 NotificationType.RESCHEDULE_REQUESTED,
                 "Reschedule requested by " + studentName,
-                studentName + " proposed " + request.getProposedDate() + " (" + formatTime(request.getProposedStartTime())
+                studentName + " requested postponement (" + rescheduleReq.getReasonCategory() + ") to "
+                        + request.getProposedDate() + " (" + formatTime(request.getProposedStartTime())
                         + "-" + formatTime(request.getProposedEndTime()) + ") for \"" + interview.getTitle() + "\".",
+                application.getId(),
+                interview.getId()
+        );
+
+        notificationService.createNotification(
+                studentId,
+                NotificationType.RESCHEDULE_REQUESTED,
+                "Reschedule request submitted: " + jobTitle,
+                "Your postponement request for \"" + interview.getTitle() + "\" ("
+                        + request.getProposedDate() + " " + formatTime(request.getProposedStartTime()) + "-"
+                        + formatTime(request.getProposedEndTime()) + ") was submitted. Original schedule ("
+                        + interview.getInterviewDate() + " at " + formatTime(interview.getStartTime())
+                        + ") remains unchanged pending recruiter review.",
                 application.getId(),
                 interview.getId()
         );
@@ -908,14 +1073,23 @@ public class InterviewService {
         return new InterviewRescheduleRequestDto(
                 req.getId(),
                 req.getInterviewId(),
+                req.getOriginalDate() != null ? req.getOriginalDate().toString() : null,
+                formatTime(req.getOriginalStartTime()),
+                formatTime(req.getOriginalEndTime()),
                 req.getProposedDate().toString(),
                 formatTime(req.getProposedStartTime()),
                 formatTime(req.getProposedEndTime()),
+                req.getAlternativeDate() != null ? req.getAlternativeDate().toString() : null,
+                formatTime(req.getAlternativeStartTime()),
+                formatTime(req.getAlternativeEndTime()),
+                req.getReasonCategory() != null ? req.getReasonCategory() : RescheduleReasonCategory.OTHER,
                 req.getReason(),
+                req.getAdditionalMessage(),
                 req.getStatus(),
                 req.getReviewerNote(),
                 formatDateTime(req.getCreatedAt()),
-                formatDateTime(req.getReviewedAt())
+                formatDateTime(req.getReviewedAt()),
+                formatDateTime(req.getFinalConfirmedAt())
         );
     }
 

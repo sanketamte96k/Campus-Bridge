@@ -3,5 +3,6 @@ package com.campusbridge.backend.enums;
 public enum RescheduleRequestStatus {
     PENDING,
     APPROVED,
-    REJECTED
+    REJECTED,
+    ALTERNATIVE_PROPOSED
 }

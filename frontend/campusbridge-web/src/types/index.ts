@@ -138,7 +138,19 @@ export type InterviewStatus =
   | 'CANCELLED'
   | 'COMPLETED';
 
-export type RescheduleRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type RescheduleReasonCategory =
+  | 'EMERGENCY'
+  | 'MEDICAL'
+  | 'FAMILY'
+  | 'EXAM_COMMITMENT'
+  | 'TECHNICAL_ISSUE'
+  | 'OTHER';
+
+export type RescheduleRequestStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'ALTERNATIVE_PROPOSED';
 
 export type InterviewRecommendation =
   | 'SELECTED'
@@ -151,6 +163,7 @@ export type NotificationType =
   | 'INTERVIEW_CANCELLED'
   | 'RESCHEDULE_APPROVED'
   | 'RESCHEDULE_REJECTED'
+  | 'RESCHEDULE_ALTERNATIVE_PROPOSED'
   | 'INTERVIEW_ACCEPTED'
   | 'INTERVIEW_DECLINED'
   | 'RESCHEDULE_REQUESTED'
@@ -159,14 +172,23 @@ export type NotificationType =
 export interface InterviewRescheduleRequestItem {
   id: string;
   interviewId: string;
+  originalDate: string | null;
+  originalStartTime: string | null;
+  originalEndTime: string | null;
   proposedDate: string;
   proposedStartTime: string;
   proposedEndTime: string;
+  alternativeDate: string | null;
+  alternativeStartTime: string | null;
+  alternativeEndTime: string | null;
+  reasonCategory: RescheduleReasonCategory;
   reason: string;
+  additionalMessage: string | null;
   status: RescheduleRequestStatus;
   reviewerNote: string | null;
   createdAt: string;
   reviewedAt: string | null;
+  finalConfirmedAt: string | null;
 }
 
 export interface RecruiterInterviewFeedback {
@@ -277,13 +299,23 @@ export interface RescheduleInterviewInput {
   meetingUrl?: string | null;
   venue?: string | null;
   instructions?: string | null;
+  reviewerNote?: string | null;
 }
 
 export interface StudentRescheduleRequestInput {
   proposedDate: string;
   proposedStartTime: string;
   proposedEndTime: string;
+  reasonCategory: RescheduleReasonCategory;
   reason: string;
+  additionalMessage?: string | null;
+}
+
+export interface ProposeAlternativeInput {
+  alternativeDate: string;
+  alternativeStartTime: string;
+  alternativeEndTime: string;
+  reviewerNote?: string | null;
 }
 
 export interface InterviewFeedbackInput {

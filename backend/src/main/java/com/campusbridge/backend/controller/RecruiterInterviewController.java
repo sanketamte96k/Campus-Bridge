@@ -111,4 +111,14 @@ public class RecruiterInterviewController {
     ) {
         return ResponseEntity.ok(interviewService.rejectRescheduleRequest(interviewId, requestId, review, principal.getId()));
     }
+
+    @PostMapping("/interviews/{interviewId}/reschedule-requests/{requestId}/propose-alternative")
+    public ResponseEntity<RecruiterInterviewDto> proposeAlternativeSlot(
+            @PathVariable String interviewId,
+            @PathVariable String requestId,
+            @Valid @RequestBody ProposeAlternativeRequestDto request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        return ResponseEntity.ok(interviewService.proposeAlternativeForReschedule(interviewId, requestId, request, principal.getId()));
+    }
 }

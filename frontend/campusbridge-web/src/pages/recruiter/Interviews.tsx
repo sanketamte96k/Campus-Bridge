@@ -19,6 +19,7 @@ import {
   type FormEvent,
   type ReactElement,
 } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import { InterviewFeedbackModal } from '../../components/InterviewFeedbackModal';
 import { PdfPreviewModal } from '../../components/PdfPreviewModal';
@@ -30,6 +31,7 @@ import {
 import {
   INTERVIEW_MODE_LABELS,
   INTERVIEW_ROUND_LABELS,
+  RESCHEDULE_REASON_CATEGORY_LABELS,
   formatTimeRange,
 } from '../../features/interviews/interviewValidation';
 import {
@@ -63,6 +65,8 @@ const STATUS_FILTERS: { label: string; value: InterviewStatus | '' }[] = [
 ];
 
 export function RecruiterInterviews(): ReactElement {
+  const [searchParams] = useSearchParams();
+  const highlightedInterviewId = searchParams.get('highlight');
   const [dateFilter, setDateFilter] = useState('');
   const [jobFilter, setJobFilter] = useState('');
   const [studentFilter, setStudentFilter] = useState('');
@@ -405,10 +409,16 @@ export function RecruiterInterviews(): ReactElement {
               interview.feedback?.recommendation === 'FURTHER_ROUND' &&
               interview.applicationStatus === 'INTERVIEW_COMPLETED';
 
+            const isHighlighted = highlightedInterviewId === interview.id;
+
             return (
               <article
                 key={interview.id}
-                className="rounded-xl border border-line bg-white p-5 shadow-xs"
+                className={`rounded-xl border bg-white p-5 shadow-xs ${
+                  isHighlighted
+                    ? 'border-brand ring-2 ring-brand/25'
+                    : 'border-line'
+                }`}
               >
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                   <div>
@@ -528,7 +538,11 @@ export function RecruiterInterviews(): ReactElement {
                         >
                           <div>
                             <p className="font-semibold text-ink">
-                              Reschedule request: {req.proposedDate} ·{' '}
+                              Reschedule request (
+                              {RESCHEDULE_REASON_CATEGORY_LABELS[
+                                req.reasonCategory
+                              ] ?? req.reasonCategory}
+                              ): {req.proposedDate} ·{' '}
                               {formatTimeRange(
                                 req.proposedStartTime,
                                 req.proposedEndTime
@@ -537,6 +551,11 @@ export function RecruiterInterviews(): ReactElement {
                             <p className="mt-0.5 text-ink/75">
                               Student reason: {req.reason}
                             </p>
+                            {req.additionalMessage && (
+                              <p className="mt-0.5 text-ink/70">
+                                Message: {req.additionalMessage}
+                              </p>
+                            )}
                           </div>
                           <div className="flex shrink-0 items-center gap-2">
                             <Button

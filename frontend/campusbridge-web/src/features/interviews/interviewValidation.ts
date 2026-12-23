@@ -4,13 +4,38 @@ import type {
   InterviewRecommendation,
   InterviewRound,
   InterviewStatus,
+  ProposeAlternativeInput,
   RescheduleInterviewInput,
+  RescheduleReasonCategory,
+  RescheduleRequestStatus,
   ScheduleInterviewInput,
   StudentInterview,
   StudentRescheduleRequestInput,
 } from '../../types';
 
 export const DEFAULT_INTERVIEW_TIMEZONE = 'Asia/Kolkata';
+
+export const RESCHEDULE_REASON_CATEGORY_LABELS: Record<
+  RescheduleReasonCategory,
+  string
+> = {
+  EMERGENCY: 'Emergency',
+  MEDICAL: 'Medical reasons',
+  FAMILY: 'Family emergency',
+  EXAM_COMMITMENT: 'College examination or academic commitment',
+  TECHNICAL_ISSUE: 'Technical or connectivity issue',
+  OTHER: 'Other',
+};
+
+export const RESCHEDULE_STATUS_LABELS: Record<
+  RescheduleRequestStatus,
+  string
+> = {
+  PENDING: 'Pending review',
+  APPROVED: 'Approved',
+  REJECTED: 'Declined',
+  ALTERNATIVE_PROPOSED: 'Alternative proposed',
+};
 
 export const INTERVIEW_ROUND_LABELS: Record<InterviewRound, string> = {
   TECHNICAL: 'Technical',
@@ -179,6 +204,9 @@ export function validateStudentRescheduleRequest(
   timezone: string,
   referenceNow: Date = new Date()
 ): string | null {
+  if (!input.reasonCategory) {
+    return 'Please select a reason category.';
+  }
   const slotError = validateDateAndTimeSlot(
     input.proposedDate,
     input.proposedStartTime,
@@ -195,6 +223,34 @@ export function validateStudentRescheduleRequest(
   }
 
   return null;
+}
+
+export function canStudentRequestReschedule(
+  interview: StudentInterview
+): boolean {
+  if (
+    interview.status !== 'PENDING_RESPONSE' &&
+    interview.status !== 'CONFIRMED'
+  ) {
+    return false;
+  }
+  return !interview.rescheduleRequests.some(
+    (req) => req.status === 'PENDING'
+  );
+}
+
+export function validateAlternativeProposal(
+  input: ProposeAlternativeInput,
+  timezone: string,
+  referenceNow: Date = new Date()
+): string | null {
+  return validateDateAndTimeSlot(
+    input.alternativeDate,
+    input.alternativeStartTime,
+    input.alternativeEndTime,
+    timezone,
+    referenceNow
+  );
 }
 
 export function validateInterviewFeedback(

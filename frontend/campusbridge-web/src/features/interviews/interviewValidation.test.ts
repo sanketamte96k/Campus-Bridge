@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { StudentInterview } from '../../types';
 import {
+  canStudentRequestReschedule,
   formatTimeRange,
   partitionStudentInterviews,
+  validateAlternativeProposal,
   validateInterviewFeedback,
   validateScheduleInterview,
   validateStudentRescheduleRequest,
@@ -134,13 +136,14 @@ describe('interviewValidation', () => {
     ).toContain('Venue');
   });
 
-  it('validates student reschedule request reason and time window', () => {
+  it('validates student emergency/postponement reason, category, and time window', () => {
     expect(
       validateStudentRescheduleRequest(
         {
           proposedDate: '2026-06-17',
           proposedStartTime: '14:00',
           proposedEndTime: '15:00',
+          reasonCategory: 'EMERGENCY',
           reason: '',
         },
         'Asia/Kolkata',
@@ -151,10 +154,99 @@ describe('interviewValidation', () => {
     expect(
       validateStudentRescheduleRequest(
         {
+          proposedDate: '2026-06-14',
+          proposedStartTime: '14:00',
+          proposedEndTime: '15:00',
+          reasonCategory: 'MEDICAL',
+          reason: 'Clinic visit',
+        },
+        'Asia/Kolkata',
+        REFERENCE_NOW
+      )
+    ).toContain('future');
+
+    expect(
+      validateStudentRescheduleRequest(
+        {
+          proposedDate: '2026-06-17',
+          proposedStartTime: '15:00',
+          proposedEndTime: '14:00',
+          reasonCategory: 'FAMILY',
+          reason: 'Family event',
+        },
+        'Asia/Kolkata',
+        REFERENCE_NOW
+      )
+    ).toContain('End time');
+
+    expect(
+      validateStudentRescheduleRequest(
+        {
           proposedDate: '2026-06-17',
           proposedStartTime: '14:00',
           proposedEndTime: '15:00',
+          reasonCategory: 'EXAM_COMMITMENT',
           reason: 'Exam conflict at 10 AM',
+          additionalMessage: 'Available after 1 PM',
+        },
+        'Asia/Kolkata',
+        REFERENCE_NOW
+      )
+    ).toBeNull();
+  });
+
+  it('allows postponement on confirmed upcoming interviews and prevents duplicate pending requests', () => {
+    const confirmed = makeStudentInterview('int-conf', 'CONFIRMED');
+    expect(canStudentRequestReschedule(confirmed)).toBe(true);
+
+    const pendingReq = makeStudentInterview('int-pend', 'CONFIRMED');
+    pendingReq.rescheduleRequests = [
+      {
+        id: 'req-1',
+        interviewId: 'int-pend',
+        originalDate: '2026-06-20',
+        originalStartTime: '10:00:00',
+        originalEndTime: '11:00:00',
+        proposedDate: '2026-06-22',
+        proposedStartTime: '14:00:00',
+        proposedEndTime: '15:00:00',
+        alternativeDate: null,
+        alternativeStartTime: null,
+        alternativeEndTime: null,
+        reasonCategory: 'EMERGENCY',
+        reason: 'Urgent travel',
+        additionalMessage: null,
+        status: 'PENDING',
+        reviewerNote: null,
+        createdAt: '2026-06-15T08:00:00Z',
+        reviewedAt: null,
+        finalConfirmedAt: null,
+      },
+    ];
+    expect(canStudentRequestReschedule(pendingReq)).toBe(false);
+
+    const completed = makeStudentInterview('int-done', 'COMPLETED');
+    expect(canStudentRequestReschedule(completed)).toBe(false);
+
+    expect(
+      validateAlternativeProposal(
+        {
+          alternativeDate: '2026-06-14',
+          alternativeStartTime: '10:00',
+          alternativeEndTime: '11:00',
+        },
+        'Asia/Kolkata',
+        REFERENCE_NOW
+      )
+    ).toContain('future');
+
+    expect(
+      validateAlternativeProposal(
+        {
+          alternativeDate: '2026-06-18',
+          alternativeStartTime: '10:00',
+          alternativeEndTime: '11:00',
+          reviewerNote: 'Proposed morning slot',
         },
         'Asia/Kolkata',
         REFERENCE_NOW

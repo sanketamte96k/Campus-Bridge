@@ -8,6 +8,7 @@ import {
   declineInterview,
   getRecruiterInterviews,
   getStudentInterviews,
+  proposeAlternativeSlot,
   rejectRescheduleRequest,
   requestInterviewReschedule,
   rescheduleInterview,
@@ -17,6 +18,7 @@ import {
 } from '../../services/interviewService';
 import type {
   InterviewFeedbackInput,
+  ProposeAlternativeInput,
   RecruiterInterview,
   RescheduleInterviewInput,
   ScheduleInterviewInput,
@@ -160,6 +162,27 @@ export function useRejectRescheduleRequest() {
       requestId: string;
       reviewerNote?: string;
     }) => rejectRescheduleRequest(interviewId, requestId, reviewerNote),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['recruiter-interviews'] });
+      void queryClient.invalidateQueries({ queryKey: ['job-applicants'] });
+      void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+    },
+  });
+}
+
+export function useProposeAlternativeSlot() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      interviewId,
+      requestId,
+      payload,
+    }: {
+      interviewId: string;
+      requestId: string;
+      payload: ProposeAlternativeInput;
+    }) => proposeAlternativeSlot(interviewId, requestId, payload),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['recruiter-interviews'] });
       void queryClient.invalidateQueries({ queryKey: ['job-applicants'] });

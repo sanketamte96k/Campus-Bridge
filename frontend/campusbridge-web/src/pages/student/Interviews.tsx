@@ -8,6 +8,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useMemo, useState, type FormEvent, type ReactElement } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button } from '../../components/Button';
 import {
   InterviewStatusBadge,
@@ -17,6 +18,9 @@ import {
   DEFAULT_INTERVIEW_TIMEZONE,
   INTERVIEW_MODE_LABELS,
   INTERVIEW_ROUND_LABELS,
+  RESCHEDULE_REASON_CATEGORY_LABELS,
+  RESCHEDULE_STATUS_LABELS,
+  canStudentRequestReschedule,
   formatTimeRange,
   partitionStudentInterviews,
   validateStudentRescheduleRequest,
@@ -27,9 +31,23 @@ import {
   useRequestInterviewReschedule,
   useStudentInterviews,
 } from '../../features/interviews/useInterviews';
-import type { StudentInterview } from '../../types';
+import type {
+  RescheduleReasonCategory,
+  StudentInterview,
+} from '../../types';
+
+const REASON_CATEGORIES: RescheduleReasonCategory[] = [
+  'EMERGENCY',
+  'MEDICAL',
+  'FAMILY',
+  'EXAM_COMMITMENT',
+  'TECHNICAL_ISSUE',
+  'OTHER',
+];
 
 export function StudentInterviews(): ReactElement {
+  const [searchParams] = useSearchParams();
+  const highlightedInterviewId = searchParams.get('highlight');
   const {
     data: interviews = [],
     isLoading,
@@ -53,7 +71,10 @@ export function StudentInterviews(): ReactElement {
   const [proposedDate, setProposedDate] = useState('');
   const [proposedStartTime, setProposedStartTime] = useState('10:00');
   const [proposedEndTime, setProposedEndTime] = useState('11:00');
+  const [reasonCategory, setReasonCategory] =
+    useState<RescheduleReasonCategory>('EXAM_COMMITMENT');
   const [rescheduleReason, setRescheduleReason] = useState('');
+  const [additionalMessage, setAdditionalMessage] = useState('');
   const [modalError, setModalError] = useState<string | null>(null);
 
   const partitioned = useMemo(
@@ -110,7 +131,9 @@ export function StudentInterviews(): ReactElement {
       proposedDate,
       proposedStartTime,
       proposedEndTime,
+      reasonCategory,
       reason: rescheduleReason.trim(),
+      additionalMessage: additionalMessage.trim() || null,
     };
     const errText = validateStudentRescheduleRequest(
       payload,
@@ -128,6 +151,7 @@ export function StudentInterviews(): ReactElement {
       });
       setRescheduleTarget(null);
       setRescheduleReason('');
+      setAdditionalMessage('');
     } catch (err) {
       setModalError(
         err instanceof Error
@@ -137,18 +161,38 @@ export function StudentInterviews(): ReactElement {
     }
   };
 
+  const openRescheduleModalFor = (interview: StudentInterview) => {
+    setModalError(null);
+    setProposedDate(interview.interviewDate);
+    setProposedStartTime(interview.startTime.slice(0, 5));
+    setProposedEndTime(interview.endTime.slice(0, 5));
+    setReasonCategory('EXAM_COMMITMENT');
+    setRescheduleReason('');
+    setAdditionalMessage('');
+    setRescheduleTarget(interview);
+  };
+
   const renderInterviewCard = (interview: StudentInterview) => {
     const canRespond =
       interview.status === 'PENDING_RESPONSE' ||
       interview.status === 'RESCHEDULE_REQUESTED';
-    const hasPendingReschedule = interview.rescheduleRequests.some(
-      (req) => req.status === 'PENDING'
+    const allowPostponement = canStudentRequestReschedule(interview);
+    const pendingAltProposal = interview.rescheduleRequests.find(
+      (req) =>
+        req.status === 'ALTERNATIVE_PROPOSED' &&
+        req.alternativeDate &&
+        !req.finalConfirmedAt
     );
+    const isHighlighted = highlightedInterviewId === interview.id;
 
     return (
       <article
         key={interview.id}
-        className="rounded-xl border border-line bg-white p-5 shadow-xs"
+        className={`rounded-xl border bg-white p-5 shadow-xs ${
+          isHighlighted
+            ? 'border-brand ring-2 ring-brand/25'
+            : 'border-line'
+        }`}
       >
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
           <div>
@@ -238,29 +282,99 @@ export function StudentInterviews(): ReactElement {
         )}
 
         {interview.rescheduleRequests.length > 0 && (
-          <div className="mt-3 space-y-1.5">
+          <div className="mt-3 space-y-2">
             {interview.rescheduleRequests.map((req) => (
               <div
                 key={req.id}
-                className="rounded-md border border-line bg-paper/50 px-3 py-2 text-xs text-ink/80"
+                className={`rounded-md border px-3.5 py-2.5 text-xs ${
+                  req.status === 'PENDING'
+                    ? 'border-indigo-200 bg-indigo-50/70 text-ink'
+                    : req.status === 'APPROVED'
+                      ? 'border-emerald-200 bg-emerald-50/50 text-ink'
+                      : 'border-line bg-paper/50 text-ink/85'
+                }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold">
-                    Reschedule request ({req.proposedDate}{' '}
-                    {formatTimeRange(
-                      req.proposedStartTime,
-                      req.proposedEndTime
-                    )}
-                    )
-                  </span>
-                  <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold uppercase text-ink/75">
-                    {req.status}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">
+                      Postponement request ·{' '}
+                      {RESCHEDULE_REASON_CATEGORY_LABELS[req.reasonCategory] ??
+                        req.reasonCategory}
+                    </span>
+                    <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-ink/80">
+                      {RESCHEDULE_STATUS_LABELS[req.status] ?? req.status}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-ink/60">
+                    Submitted{' '}
+                    {new Date(req.createdAt).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
                   </span>
                 </div>
-                <p className="mt-0.5 text-ink/70">Reason: {req.reason}</p>
+                {req.originalDate &&
+                  req.originalStartTime &&
+                  req.originalEndTime && (
+                    <p className="mt-1 text-ink/75">
+                      Original slot: {req.originalDate} ·{' '}
+                      {formatTimeRange(
+                        req.originalStartTime,
+                        req.originalEndTime
+                      )}
+                    </p>
+                  )}
+                <p className="mt-0.5 text-ink/85">
+                  Proposed slot: {req.proposedDate} ·{' '}
+                  {formatTimeRange(req.proposedStartTime, req.proposedEndTime)}
+                </p>
+                {req.alternativeDate &&
+                  req.alternativeStartTime &&
+                  req.alternativeEndTime && (
+                    <p className="mt-0.5 font-semibold text-brand">
+                      Recruiter alternative proposal: {req.alternativeDate} ·{' '}
+                      {formatTimeRange(
+                        req.alternativeStartTime,
+                        req.alternativeEndTime
+                      )}
+                      {!req.finalConfirmedAt
+                        ? ' (awaiting your confirmation)'
+                        : ''}
+                    </p>
+                  )}
+                <p className="mt-0.5 text-ink/75">Reason: {req.reason}</p>
+                {req.additionalMessage && (
+                  <p className="mt-0.5 text-ink/75">
+                    Message: {req.additionalMessage}
+                  </p>
+                )}
+                {req.reviewedAt && (
+                  <p className="mt-1 text-[11px] text-ink/65">
+                    Reviewed{' '}
+                    {new Date(req.reviewedAt).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </p>
+                )}
+                {req.finalConfirmedAt && (
+                  <p className="mt-0.5 text-[11px] font-medium text-emerald-700">
+                    Confirmed on{' '}
+                    {new Date(req.finalConfirmedAt).toLocaleString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </p>
+                )}
                 {req.reviewerNote && (
-                  <p className="mt-0.5 text-ink/70">
-                    Recruiter note: {req.reviewerNote}
+                  <p className="mt-0.5 font-medium text-ink/85">
+                    Recruiter response: {req.reviewerNote}
                   </p>
                 )}
               </div>
@@ -294,52 +408,53 @@ export function StudentInterviews(): ReactElement {
           </div>
         )}
 
-        {canRespond && (
+        {(canRespond || allowPostponement) && (
           <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3">
-            <Button
-              type="button"
-              onClick={() => {
-                setActionError(null);
-                setConfirmAcceptTarget(interview);
-              }}
-              className="gap-1.5 text-xs"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>Accept invitation</span>
-            </Button>
+            {canRespond && (
+              <Button
+                type="button"
+                onClick={() => {
+                  setActionError(null);
+                  setConfirmAcceptTarget(interview);
+                }}
+                className="gap-1.5 text-xs"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>
+                  {pendingAltProposal
+                    ? 'Confirm alternative schedule'
+                    : 'Accept invitation'}
+                </span>
+              </Button>
+            )}
 
-            {!hasPendingReschedule && (
+            {allowPostponement && (
+              <Button
+                type="button"
+                variant={interview.status === 'CONFIRMED' ? 'primary' : 'secondary'}
+                onClick={() => openRescheduleModalFor(interview)}
+                className="gap-1.5 text-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Request Postponement / Reschedule</span>
+              </Button>
+            )}
+
+            {canRespond && (
               <Button
                 type="button"
                 variant="secondary"
                 onClick={() => {
                   setModalError(null);
-                  setProposedDate(interview.interviewDate);
-                  setProposedStartTime(interview.startTime.slice(0, 5));
-                  setProposedEndTime(interview.endTime.slice(0, 5));
-                  setRescheduleReason('');
-                  setRescheduleTarget(interview);
+                  setDeclineReason('');
+                  setDeclineTarget(interview);
                 }}
-                className="gap-1.5 text-xs"
+                className="gap-1.5 border-alert/30 text-xs text-alert hover:bg-alert/5"
               >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Request reschedule</span>
+                <XCircle className="h-3.5 w-3.5" />
+                <span>Decline</span>
               </Button>
             )}
-
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setModalError(null);
-                setDeclineReason('');
-                setDeclineTarget(interview);
-              }}
-              className="gap-1.5 border-alert/30 text-xs text-alert hover:bg-alert/5"
-            >
-              <XCircle className="h-3.5 w-3.5" />
-              <span>Decline</span>
-            </Button>
           </div>
         )}
       </article>
@@ -548,23 +663,70 @@ export function StudentInterviews(): ReactElement {
           aria-modal="true"
           aria-labelledby="student-reschedule-title"
         >
-          <div className="w-full max-w-md rounded-xl border border-line bg-white p-5 shadow-lg">
+          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-line bg-white p-5 shadow-lg">
             <h3
               id="student-reschedule-title"
               className="text-base font-bold text-ink"
             >
-              Request interview reschedule
+              Request postponement / reschedule
             </h3>
             <p className="mt-1 text-xs text-ink/70">
-              Your original slot stays unchanged until the recruiter approves.
+              Your original schedule ({rescheduleTarget.interviewDate}{' '}
+              {formatTimeRange(
+                rescheduleTarget.startTime,
+                rescheduleTarget.endTime
+              )}{' '}
+              · {rescheduleTarget.timezone}) stays unchanged until the recruiter
+              reviews your request.
             </p>
             <form onSubmit={handleRescheduleSubmit} className="mt-4 space-y-3">
+              <div>
+                <label
+                  htmlFor="reason-category"
+                  className="block text-xs font-semibold text-ink"
+                >
+                  Reason category
+                </label>
+                <select
+                  id="reason-category"
+                  value={reasonCategory}
+                  onChange={(e) =>
+                    setReasonCategory(
+                      e.target.value as RescheduleReasonCategory
+                    )
+                  }
+                  className="mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                >
+                  {REASON_CATEGORIES.map((category) => (
+                    <option key={category} value={category}>
+                      {RESCHEDULE_REASON_CATEGORY_LABELS[category]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
+                  htmlFor="reschedule-reason"
+                  className="block text-xs font-semibold text-ink"
+                >
+                  Reason for postponement
+                </label>
+                <textarea
+                  id="reschedule-reason"
+                  rows={3}
+                  value={rescheduleReason}
+                  onChange={(e) => setRescheduleReason(e.target.value)}
+                  required
+                  placeholder="I have an unexpected emergency and will not be able to attend the scheduled interview. Could you please postpone my interview to another convenient date?"
+                  className="mt-1 w-full rounded-md border border-line px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
+                />
+              </div>
               <div>
                 <label
                   htmlFor="proposed-date"
                   className="block text-xs font-semibold text-ink"
                 >
-                  Proposed date
+                  Suggested new interview date
                 </label>
                 <input
                   id="proposed-date"
@@ -581,7 +743,7 @@ export function StudentInterviews(): ReactElement {
                     htmlFor="proposed-start"
                     className="block text-xs font-semibold text-ink"
                   >
-                    Start time
+                    Suggested start ({rescheduleTarget.timezone})
                   </label>
                   <input
                     id="proposed-start"
@@ -597,7 +759,7 @@ export function StudentInterviews(): ReactElement {
                     htmlFor="proposed-end"
                     className="block text-xs font-semibold text-ink"
                   >
-                    End time
+                    Suggested end ({rescheduleTarget.timezone})
                   </label>
                   <input
                     id="proposed-end"
@@ -611,18 +773,17 @@ export function StudentInterviews(): ReactElement {
               </div>
               <div>
                 <label
-                  htmlFor="reschedule-reason"
+                  htmlFor="additional-message"
                   className="block text-xs font-semibold text-ink"
                 >
-                  Reason
+                  Additional message to recruiter (optional)
                 </label>
-                <textarea
-                  id="reschedule-reason"
-                  rows={3}
-                  value={rescheduleReason}
-                  onChange={(e) => setRescheduleReason(e.target.value)}
-                  required
-                  placeholder="University end-semester exam during the original slot."
+                <input
+                  id="additional-message"
+                  type="text"
+                  value={additionalMessage}
+                  onChange={(e) => setAdditionalMessage(e.target.value)}
+                  placeholder="Any alternate days or availability window..."
                   className="mt-1 w-full rounded-md border border-line px-3 py-2 text-sm text-ink focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20"
                 />
               </div>

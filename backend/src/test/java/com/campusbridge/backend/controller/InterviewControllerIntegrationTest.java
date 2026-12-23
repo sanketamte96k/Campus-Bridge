@@ -364,4 +364,147 @@ class InterviewControllerIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("reason", "No longer needed"))))
                 .andExpect(status().isBadRequest());
     }
+
+    @Test
+    @DisplayName("Supports student emergency postponement from CONFIRMED state, prevents duplicates, and audits rejection & alternative proposal")
+    void shouldHandleEmergencyPostponementRejectionAndAlternativeProposal() throws Exception {
+        Application app = createShortlistedApplication();
+
+        ScheduleInterviewRequest scheduleReq = new ScheduleInterviewRequest();
+        scheduleReq.setTitle("Technical Interview");
+        LocalDate originalDate = LocalDate.now().plusDays(4);
+        scheduleReq.setInterviewDate(originalDate);
+        scheduleReq.setStartTime(LocalTime.of(10, 0));
+        scheduleReq.setEndTime(LocalTime.of(11, 0));
+        scheduleReq.setTimezone("Asia/Kolkata");
+        scheduleReq.setInterviewMode(InterviewMode.ONLINE);
+        scheduleReq.setMeetingUrl("https://meet.google.com/emergency-test");
+        scheduleReq.setInterviewRound(InterviewRound.TECHNICAL);
+
+        MvcResult scheduleRes = mockMvc.perform(post("/api/recruiter/applications/{appId}/interviews", app.getId())
+                        .header("Authorization", recruiterToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(scheduleReq)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        String interviewId = objectMapper.readTree(scheduleRes.getResponse().getContentAsString()).get("id").asText();
+
+        // Student accepts first -> CONFIRMED (Upcoming interview)
+        mockMvc.perform(post("/api/student/interviews/{id}/accept", interviewId)
+                        .header("Authorization", studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"));
+
+        // Invalid reschedule (blank reason) rejected with 400
+        StudentRescheduleRequestDto missingReason = new StudentRescheduleRequestDto();
+        missingReason.setProposedDate(LocalDate.now().plusDays(6));
+        missingReason.setProposedStartTime(LocalTime.of(14, 0));
+        missingReason.setProposedEndTime(LocalTime.of(15, 0));
+        missingReason.setReasonCategory(RescheduleReasonCategory.EMERGENCY);
+        missingReason.setReason("   ");
+
+        mockMvc.perform(post("/api/student/interviews/{id}/reschedule-request", interviewId)
+                        .header("Authorization", studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(missingReason)))
+                .andExpect(status().isBadRequest());
+
+        // Valid emergency postponement from CONFIRMED interview
+        StudentRescheduleRequestDto emergencyReq = new StudentRescheduleRequestDto();
+        emergencyReq.setProposedDate(LocalDate.now().plusDays(6));
+        emergencyReq.setProposedStartTime(LocalTime.of(14, 0));
+        emergencyReq.setProposedEndTime(LocalTime.of(15, 0));
+        emergencyReq.setReasonCategory(RescheduleReasonCategory.MEDICAL);
+        emergencyReq.setReason("Unexpected fever; requesting shift by two days.");
+        emergencyReq.setAdditionalMessage("Afternoon slot works best.");
+
+        MvcResult postReqRes = mockMvc.perform(post("/api/student/interviews/{id}/reschedule-request", interviewId)
+                        .header("Authorization", studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(emergencyReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESCHEDULE_REQUESTED"))
+                .andExpect(jsonPath("$.interviewDate").value(originalDate.toString()))
+                .andExpect(jsonPath("$.rescheduleRequests[0].reasonCategory").value("MEDICAL"))
+                .andExpect(jsonPath("$.rescheduleRequests[0].originalDate").value(originalDate.toString()))
+                .andExpect(jsonPath("$.rescheduleRequests[0].additionalMessage").value("Afternoon slot works best."))
+                .andReturn();
+        String req1Id = objectMapper.readTree(postReqRes.getResponse().getContentAsString())
+                .get("rescheduleRequests").get(0).get("id").asText();
+
+        // Duplicate pending request prevented with 400
+        mockMvc.perform(post("/api/student/interviews/{id}/reschedule-request", interviewId)
+                        .header("Authorization", studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(emergencyReq)))
+                .andExpect(status().isBadRequest());
+
+        // Other recruiter cannot reject with 403
+        mockMvc.perform(post("/api/recruiter/interviews/{id}/reschedule-requests/{reqId}/reject", interviewId, req1Id)
+                        .header("Authorization", secondRecruiterToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reviewerNote", "Unauthorized"))))
+                .andExpect(status().isForbidden());
+
+        // Recruiter rejects -> original date preserved, request history kept
+        mockMvc.perform(post("/api/recruiter/interviews/{id}/reschedule-requests/{reqId}/reject", interviewId, req1Id)
+                        .header("Authorization", recruiterToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reviewerNote", "Cannot move to Day 6"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING_RESPONSE"))
+                .andExpect(jsonPath("$.interviewDate").value(originalDate.toString()))
+                .andExpect(jsonPath("$.rescheduleRequests[0].status").value("REJECTED"))
+                .andExpect(jsonPath("$.rescheduleRequests[0].reviewerNote").value("Cannot move to Day 6"));
+
+        // Student submits a second request, recruiter proposes an alternative date (keeps original date until student confirms!)
+        emergencyReq.setReasonCategory(RescheduleReasonCategory.FAMILY);
+        emergencyReq.setReason("Family commitment on original morning.");
+        MvcResult secondPostRes = mockMvc.perform(post("/api/student/interviews/{id}/reschedule-request", interviewId)
+                        .header("Authorization", studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(emergencyReq)))
+                .andExpect(status().isOk())
+                .andReturn();
+        String req2Id = objectMapper.readTree(secondPostRes.getResponse().getContentAsString())
+                .get("rescheduleRequests").get(0).get("id").asText();
+
+        ProposeAlternativeRequestDto altProposal = new ProposeAlternativeRequestDto();
+        LocalDate altDate = LocalDate.now().plusDays(8);
+        altProposal.setAlternativeDate(altDate);
+        altProposal.setAlternativeStartTime(LocalTime.of(16, 0));
+        altProposal.setAlternativeEndTime(LocalTime.of(17, 0));
+        altProposal.setReviewerNote("Proposing alternative evening slot.");
+
+        mockMvc.perform(post("/api/recruiter/interviews/{id}/reschedule-requests/{reqId}/propose-alternative", interviewId, req2Id)
+                        .header("Authorization", recruiterToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(altProposal)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("RESCHEDULE_REQUESTED"))
+                .andExpect(jsonPath("$.interviewDate").value(originalDate.toString()))
+                .andExpect(jsonPath("$.rescheduleRequests.length()").value(2))
+                .andExpect(jsonPath("$.rescheduleRequests[0].status").value("ALTERNATIVE_PROPOSED"))
+                .andExpect(jsonPath("$.rescheduleRequests[0].alternativeDate").value(altDate.toString()));
+
+        // Student confirms the alternative slot -> interview date updates and CONFIRMED
+        mockMvc.perform(post("/api/student/interviews/{id}/accept", interviewId)
+                        .header("Authorization", studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.interviewDate").value(altDate.toString()))
+                .andExpect(jsonPath("$.applicationStatus").value("INTERVIEW_CONFIRMED"))
+                .andExpect(jsonPath("$.rescheduleRequests[0].finalConfirmedAt").isNotEmpty());
+
+        // Verify student received notifications for submission, rejection, alternative proposal, and confirmation
+        MvcResult notifRes = mockMvc.perform(get("/api/notifications")
+                        .header("Authorization", studentToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        String notifBody = notifRes.getResponse().getContentAsString();
+        assertTrue(notifBody.contains("RESCHEDULE_REQUESTED"));
+        assertTrue(notifBody.contains("RESCHEDULE_REJECTED"));
+        assertTrue(notifBody.contains("RESCHEDULE_ALTERNATIVE_PROPOSED"));
+        assertTrue(notifBody.contains("INTERVIEW_ACCEPTED"));
+    }
 }

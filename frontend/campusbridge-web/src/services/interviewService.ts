@@ -2,6 +2,7 @@ import apiClient from './apiClient';
 import type {
   InterviewFeedbackInput,
   InterviewStatus,
+  ProposeAlternativeInput,
   RecruiterInterview,
   RescheduleInterviewInput,
   ScheduleInterviewInput,
@@ -126,6 +127,20 @@ export async function rejectRescheduleRequest(
       interviewId
     )}/reschedule-requests/${encodeURIComponent(requestId)}/reject`,
     { reviewerNote: reviewerNote || null }
+  );
+  return res.data;
+}
+
+export async function proposeAlternativeSlot(
+  interviewId: string,
+  requestId: string,
+  payload: ProposeAlternativeInput
+): Promise<RecruiterInterview> {
+  const res = await apiClient.post<RecruiterInterview>(
+    `/api/recruiter/interviews/${encodeURIComponent(
+      interviewId
+    )}/reschedule-requests/${encodeURIComponent(requestId)}/propose-alternative`,
+    payload
   );
   return res.data;
 }

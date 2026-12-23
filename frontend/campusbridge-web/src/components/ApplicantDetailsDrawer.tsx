@@ -26,7 +26,10 @@ import {
   INTERVIEW_MODE_LABELS,
   INTERVIEW_ROUND_LABELS,
   RECOMMENDATION_LABELS,
+  RESCHEDULE_REASON_CATEGORY_LABELS,
+  RESCHEDULE_STATUS_LABELS,
   formatTimeRange,
+  validateAlternativeProposal,
 } from '../features/interviews/interviewValidation';
 import {
   deriveApplicantInterviewSummary,
@@ -42,6 +45,7 @@ import type {
   Applicant,
   ApplicationStatus,
   EligibilityRule,
+  ProposeAlternativeInput,
   RecruiterInterview,
 } from '../types';
 
@@ -84,6 +88,11 @@ interface ApplicantDetailsDrawerProps {
     requestId: string,
     reviewerNote?: string
   ) => Promise<void>;
+  onProposeAlternative?: (
+    interviewId: string,
+    requestId: string,
+    payload: ProposeAlternativeInput
+  ) => Promise<void>;
 }
 
 const TABS: { id: ApplicantDetailsTab; label: string }[] = [
@@ -118,6 +127,7 @@ export function ApplicantDetailsDrawer({
   onOpenFeedbackModal,
   onApproveReschedule,
   onRejectReschedule,
+  onProposeAlternative,
 }: ApplicantDetailsDrawerProps): ReactElement {
   const [activeTab, setActiveTab] = useState<ApplicantDetailsTab>(initialTab);
   const [focusedInterviewId, setFocusedInterviewId] = useState<string | null>(
@@ -132,6 +142,15 @@ export function ApplicantDetailsDrawer({
   >(null);
   const [reviewerNotes, setReviewerNotes] = useState<Record<string, string>>(
     {}
+  );
+  const [proposingRequestId, setProposingRequestId] = useState<string | null>(
+    null
+  );
+  const [altDate, setAltDate] = useState('');
+  const [altStartTime, setAltStartTime] = useState('10:00');
+  const [altEndTime, setAltEndTime] = useState('11:00');
+  const [altValidationError, setAltValidationError] = useState<string | null>(
+    null
   );
   const [confirmDecisionStatus, setConfirmDecisionStatus] = useState<
     'SELECTED' | 'REJECTED' | null
@@ -717,21 +736,72 @@ export function ApplicantDetailsDrawer({
                     .map((req) => (
                       <div
                         key={req.id}
-                        className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-3.5 text-xs"
+                        className="rounded-lg border border-indigo-200 bg-indigo-50/70 p-4 text-xs"
                       >
-                        <p className="font-bold text-ink">
-                          Review reschedule request
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-bold text-ink">
+                              Pending reschedule alert · {name}
+                            </p>
+                            <span className="rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
+                              {RESCHEDULE_REASON_CATEGORY_LABELS[
+                                req.reasonCategory
+                              ] ?? req.reasonCategory}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-ink/60">
+                            Submitted{' '}
+                            {new Date(req.createdAt).toLocaleString(undefined, {
+                              month: 'short',
+                              day: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        </div>
+                        <div className="mt-2 grid gap-2 rounded-md border border-indigo-100 bg-white/80 p-2.5 sm:grid-cols-2">
+                          <div>
+                            <p className="text-ink/60">
+                              Original interview date/time
+                            </p>
+                            <p className="font-semibold text-ink">
+                              {req.originalDate ??
+                                displayedInterview.interviewDate}{' '}
+                              ·{' '}
+                              {formatTimeRange(
+                                req.originalStartTime ??
+                                  displayedInterview.startTime,
+                                req.originalEndTime ?? displayedInterview.endTime
+                              )}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-ink/60">
+                              Requested new date/time
+                            </p>
+                            <p className="font-semibold text-brand">
+                              {req.proposedDate} ·{' '}
+                              {formatTimeRange(
+                                req.proposedStartTime,
+                                req.proposedEndTime
+                              )}
+                            </p>
+                          </div>
+                        </div>
+                        <p className="mt-2 text-ink/85">
+                          <span className="font-semibold">
+                            Student explanation:{' '}
+                          </span>
+                          {req.reason}
                         </p>
-                        <p className="mt-1 text-ink/85">
-                          Proposed slot: {req.proposedDate} ·{' '}
-                          {formatTimeRange(
-                            req.proposedStartTime,
-                            req.proposedEndTime
-                          )}
-                        </p>
-                        <p className="mt-0.5 text-ink/75">
-                          Student reason: {req.reason}
-                        </p>
+                        {req.additionalMessage && (
+                          <p className="mt-1 text-ink/80">
+                            <span className="font-semibold">
+                              Additional message:{' '}
+                            </span>
+                            {req.additionalMessage}
+                          </p>
+                        )}
                         <div className="mt-2.5">
                           <input
                             type="text"
@@ -742,7 +812,7 @@ export function ApplicantDetailsDrawer({
                                 [req.id]: e.target.value,
                               }))
                             }
-                            placeholder="Optional reviewer note..."
+                            placeholder="Optional explanation or reviewer note..."
                             className="w-full rounded-md border border-line bg-white px-2.5 py-1.5 text-xs text-ink focus:border-brand focus:outline-none"
                           />
                         </div>
@@ -760,7 +830,31 @@ export function ApplicantDetailsDrawer({
                             className="gap-1 px-2.5 py-1 text-xs"
                           >
                             <Check className="h-3.5 w-3.5" />
-                            <span>Approve reschedule</span>
+                            <span>Approve proposed time</span>
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            onClick={() => {
+                              if (onProposeAlternative) {
+                                setAltValidationError(null);
+                                setAltDate(req.proposedDate);
+                                setAltStartTime(
+                                  req.proposedStartTime.slice(0, 5)
+                                );
+                                setAltEndTime(req.proposedEndTime.slice(0, 5));
+                                setProposingRequestId(
+                                  proposingRequestId === req.id ? null : req.id
+                                );
+                              } else {
+                                onOpenRescheduleModal(displayedInterview);
+                              }
+                            }}
+                            disabled={interviewBusy}
+                            className="gap-1 px-2.5 py-1 text-xs"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            <span>Propose alternative time</span>
                           </Button>
                           <Button
                             type="button"
@@ -773,14 +867,207 @@ export function ApplicantDetailsDrawer({
                               )
                             }
                             disabled={interviewBusy}
-                            className="gap-1 px-2.5 py-1 text-xs"
+                            className="gap-1 border-alert/30 px-2.5 py-1 text-xs text-alert hover:bg-alert/5"
                           >
                             <X className="h-3.5 w-3.5" />
-                            <span>Reject reschedule</span>
+                            <span>Reject request</span>
                           </Button>
                         </div>
+
+                        {proposingRequestId === req.id &&
+                          onProposeAlternative && (
+                            <div className="mt-3 space-y-2.5 rounded-md border border-indigo-200 bg-white p-3">
+                              <p className="font-semibold text-ink">
+                                Propose alternative date &amp; time (keeps
+                                original schedule unchanged until student confirms)
+                              </p>
+                              <div className="grid gap-2 sm:grid-cols-3">
+                                <div>
+                                  <label
+                                    htmlFor={`alt-date-${req.id}`}
+                                    className="block text-[11px] font-semibold text-ink/75"
+                                  >
+                                    Alternative date
+                                  </label>
+                                  <input
+                                    id={`alt-date-${req.id}`}
+                                    type="date"
+                                    value={altDate}
+                                    onChange={(e) => setAltDate(e.target.value)}
+                                    className="mt-1 w-full rounded border border-line px-2 py-1 text-xs text-ink"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`alt-start-${req.id}`}
+                                    className="block text-[11px] font-semibold text-ink/75"
+                                  >
+                                    Start ({displayedInterview.timezone})
+                                  </label>
+                                  <input
+                                    id={`alt-start-${req.id}`}
+                                    type="time"
+                                    value={altStartTime}
+                                    onChange={(e) =>
+                                      setAltStartTime(e.target.value)
+                                    }
+                                    className="mt-1 w-full rounded border border-line px-2 py-1 text-xs text-ink"
+                                  />
+                                </div>
+                                <div>
+                                  <label
+                                    htmlFor={`alt-end-${req.id}`}
+                                    className="block text-[11px] font-semibold text-ink/75"
+                                  >
+                                    End ({displayedInterview.timezone})
+                                  </label>
+                                  <input
+                                    id={`alt-end-${req.id}`}
+                                    type="time"
+                                    value={altEndTime}
+                                    onChange={(e) =>
+                                      setAltEndTime(e.target.value)
+                                    }
+                                    className="mt-1 w-full rounded border border-line px-2 py-1 text-xs text-ink"
+                                  />
+                                </div>
+                              </div>
+                              {altValidationError && (
+                                <p className="text-xs font-medium text-alert">
+                                  {altValidationError}
+                                </p>
+                              )}
+                              <div className="flex justify-end gap-2">
+                                <Button
+                                  type="button"
+                                  variant="secondary"
+                                  onClick={() => setProposingRequestId(null)}
+                                  className="px-2.5 py-1 text-xs"
+                                >
+                                  Cancel
+                                </Button>
+                                <Button
+                                  type="button"
+                                  isLoading={interviewBusy}
+                                  loadingText="Sending proposal..."
+                                  onClick={() => {
+                                    const payload: ProposeAlternativeInput = {
+                                      alternativeDate: altDate,
+                                      alternativeStartTime: altStartTime,
+                                      alternativeEndTime: altEndTime,
+                                      reviewerNote:
+                                        reviewerNotes[req.id]?.trim() || null,
+                                    };
+                                    const err = validateAlternativeProposal(
+                                      payload,
+                                      displayedInterview.timezone
+                                    );
+                                    if (err) {
+                                      setAltValidationError(err);
+                                      return;
+                                    }
+                                    setAltValidationError(null);
+                                    void onProposeAlternative(
+                                      displayedInterview.id,
+                                      req.id,
+                                      payload
+                                    ).then(() => setProposingRequestId(null));
+                                  }}
+                                  className="px-2.5 py-1 text-xs"
+                                >
+                                  Send alternative proposal
+                                </Button>
+                              </div>
+                            </div>
+                          )}
                       </div>
                     ))}
+
+                  {displayedInterview.rescheduleRequests.some(
+                    (req) => req.status !== 'PENDING'
+                  ) && (
+                    <div className="space-y-2 rounded-lg border border-line bg-paper/30 p-3 text-xs">
+                      <p className="font-semibold text-ink">
+                        Rescheduling audit log
+                      </p>
+                      {displayedInterview.rescheduleRequests
+                        .filter((req) => req.status !== 'PENDING')
+                        .map((req) => (
+                          <div
+                            key={req.id}
+                            className="rounded border border-line bg-white p-2.5 text-ink/80"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-semibold text-ink">
+                                {RESCHEDULE_REASON_CATEGORY_LABELS[
+                                  req.reasonCategory
+                                ] ?? req.reasonCategory}{' '}
+                                · {RESCHEDULE_STATUS_LABELS[req.status] ?? req.status}
+                              </span>
+                              {req.reviewedAt && (
+                                <span className="text-[11px] text-ink/60">
+                                  Decided{' '}
+                                  {new Date(req.reviewedAt).toLocaleString(
+                                    undefined,
+                                    {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      hour: '2-digit',
+                                      minute: '2-digit',
+                                    }
+                                  )}
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-1">
+                              Original:{' '}
+                              {req.originalDate ??
+                                displayedInterview.interviewDate}{' '}
+                              {formatTimeRange(
+                                req.originalStartTime ??
+                                  displayedInterview.startTime,
+                                req.originalEndTime ?? displayedInterview.endTime
+                              )}{' '}
+                              &rarr; Proposed: {req.proposedDate}{' '}
+                              {formatTimeRange(
+                                req.proposedStartTime,
+                                req.proposedEndTime
+                              )}
+                            </p>
+                            {req.alternativeDate &&
+                              req.alternativeStartTime &&
+                              req.alternativeEndTime && (
+                                <p className="mt-0.5 font-medium text-brand">
+                                  Alternative proposed: {req.alternativeDate}{' '}
+                                  {formatTimeRange(
+                                    req.alternativeStartTime,
+                                    req.alternativeEndTime
+                                  )}
+                                </p>
+                              )}
+                            {req.finalConfirmedAt && (
+                              <p className="mt-0.5 text-[11px] text-emerald-700">
+                                Final confirmation:{' '}
+                                {new Date(
+                                  req.finalConfirmedAt
+                                ).toLocaleString(undefined, {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </p>
+                            )}
+                            <p className="mt-0.5">Reason: {req.reason}</p>
+                            {req.reviewerNote && (
+                              <p className="mt-0.5 font-medium text-ink">
+                                Recruiter response: {req.reviewerNote}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                    </div>
+                  )}
 
                   {displayedInterview.feedback && (
                     <div className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-3.5 text-xs text-ink/85">
@@ -1048,6 +1335,20 @@ export function ApplicantDetailsDrawer({
                           </dd>
                         </div>
                       </dl>
+
+                      {round.rescheduleRequests.length > 0 && (
+                        <div className="mt-3 border-t border-line pt-2.5 text-[11px] text-ink/75">
+                          <span className="font-semibold text-ink">
+                            Reschedule requests ({round.rescheduleRequests.length}):{' '}
+                          </span>
+                          {round.rescheduleRequests
+                            .map(
+                              (req) =>
+                                `${RESCHEDULE_REASON_CATEGORY_LABELS[req.reasonCategory] ?? req.reasonCategory} (${RESCHEDULE_STATUS_LABELS[req.status] ?? req.status}: ${req.proposedDate})`
+                            )
+                            .join(' · ')}
+                        </div>
+                      )}
 
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button

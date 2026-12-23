@@ -1,5 +1,7 @@
 import { Bell, Check, CheckCheck, X } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../features/auth/AuthContext';
 import {
   useMarkAllNotificationsRead,
   useMarkNotificationRead,
@@ -30,6 +32,8 @@ export function NotificationBell({
 }: NotificationBellProps): ReactElement {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const navigate = useNavigate();
+  const { user } = useAuth();
 
   const { data: unreadCount = 0 } = useUnreadNotificationCount();
   const {
@@ -79,6 +83,39 @@ export function NotificationBell({
   const handleMarkRead = (notification: AppNotification) => {
     if (!notification.read) {
       markRead.mutate(notification.id);
+    }
+  };
+
+  const handleNotificationClick = (notification: AppNotification) => {
+    handleMarkRead(notification);
+    setOpen(false);
+    if (!user) {
+      return;
+    }
+
+    if (user.role === 'STUDENT') {
+      if (notification.relatedInterviewId) {
+        navigate(
+          `/student/interviews?highlight=${encodeURIComponent(
+            notification.relatedInterviewId
+          )}`
+        );
+      } else if (notification.relatedApplicationId) {
+        navigate('/student/applications');
+      } else {
+        navigate('/student/interviews');
+      }
+      return;
+    }
+
+    if (notification.relatedInterviewId) {
+      navigate(
+        `/recruiter/interviews?highlight=${encodeURIComponent(
+          notification.relatedInterviewId
+        )}`
+      );
+    } else {
+      navigate('/recruiter/jobs');
     }
   };
 
@@ -158,7 +195,11 @@ export function NotificationBell({
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
+                    <button
+                      type="button"
+                      onClick={() => handleNotificationClick(item)}
+                      className="min-w-0 flex-1 text-left hover:opacity-85 focus:outline-none"
+                    >
                       <p className="text-xs font-semibold text-ink">
                         {item.title}
                       </p>
@@ -168,7 +209,7 @@ export function NotificationBell({
                       <p className="mt-1 text-[11px] text-ink/50">
                         {formatRelativeTime(item.createdAt)}
                       </p>
-                    </div>
+                    </button>
                     {!item.read && (
                       <button
                         type="button"

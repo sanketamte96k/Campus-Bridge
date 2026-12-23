@@ -16,4 +16,6 @@ public interface InterviewRescheduleRequestRepository extends JpaRepository<Inte
     List<InterviewRescheduleRequest> findByInterviewIdInOrderByCreatedAtDesc(Collection<String> interviewIds);
 
     List<InterviewRescheduleRequest> findByInterviewIdAndStatus(String interviewId, RescheduleRequestStatus status);
+
+    boolean existsByInterviewIdAndStatus(String interviewId, RescheduleRequestStatus status);
 }
