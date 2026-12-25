@@ -421,7 +421,7 @@ export function RecruiterInterviews(): ReactElement {
                 }`}
               >
                 <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-base font-bold text-ink">
                         {interview.studentName}
@@ -431,19 +431,19 @@ export function RecruiterInterviews(): ReactElement {
                         {INTERVIEW_ROUND_LABELS[interview.interviewRound]}
                       </span>
                     </div>
-                    <p className="mt-0.5 text-xs text-ink/65">
-                      {interview.studentEmail}
+                    <p className="mt-0.5 text-xs text-ink/65 break-words">
+                      <span className="break-all">{interview.studentEmail}</span>
                       {interview.studentProfile
                         ? ` · ${interview.studentProfile.branch} · CGPA ${interview.studentProfile.cgpa}`
                         : ''}
                     </p>
-                    <p className="mt-1 text-sm font-medium text-ink/85">
+                    <p className="mt-1 text-sm font-medium text-ink/85 break-words">
                       {interview.title} — {interview.jobTitle} (
                       {interview.company})
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
                     <InterviewStatusBadge status={interview.status} />
                     <StatusBadge status={interview.applicationStatus} />
                   </div>
@@ -487,7 +487,7 @@ export function RecruiterInterviews(): ReactElement {
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       ) : (
-                        <p className="mt-0.5">{interview.venue}</p>
+                        <p className="mt-0.5 break-words">{interview.venue}</p>
                       )}
                     </div>
                   </div>
@@ -536,7 +536,7 @@ export function RecruiterInterviews(): ReactElement {
                           key={req.id}
                           className="flex flex-col justify-between gap-3 rounded-lg border border-indigo-200 bg-indigo-50/60 p-3 text-xs sm:flex-row sm:items-center"
                         >
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <p className="font-semibold text-ink">
                               Reschedule request (
                               {RESCHEDULE_REASON_CATEGORY_LABELS[
@@ -548,11 +548,11 @@ export function RecruiterInterviews(): ReactElement {
                                 req.proposedEndTime
                               )}
                             </p>
-                            <p className="mt-0.5 text-ink/75">
+                            <p className="mt-0.5 break-words text-ink/75">
                               Student reason: {req.reason}
                             </p>
                             {req.additionalMessage && (
-                              <p className="mt-0.5 text-ink/70">
+                              <p className="mt-0.5 break-words text-ink/70">
                                 Message: {req.additionalMessage}
                               </p>
                             )}

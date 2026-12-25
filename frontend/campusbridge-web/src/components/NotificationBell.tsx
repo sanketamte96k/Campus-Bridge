@@ -49,7 +49,7 @@ export function NotificationBell({
       return;
     }
 
-    const handleOutside = (event: MouseEvent) => {
+    const handleOutside = (event: PointerEvent) => {
       if (
         containerRef.current &&
         !containerRef.current.contains(event.target as Node)
@@ -64,10 +64,10 @@ export function NotificationBell({
       }
     };
 
-    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('pointerdown', handleOutside);
     window.addEventListener('keydown', handleEscape);
     return () => {
-      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('pointerdown', handleOutside);
       window.removeEventListener('keydown', handleEscape);
     };
   }, [open]);
@@ -126,7 +126,7 @@ export function NotificationBell({
         onClick={handleToggle}
         aria-label={`Notifications (${unreadCount} unread)`}
         aria-expanded={open}
-        className="relative inline-flex items-center justify-center rounded-md border border-line bg-white p-2 text-ink/80 transition-colors hover:bg-paper hover:text-ink focus:outline-none focus:ring-2 focus:ring-brand/30"
+        className="relative inline-flex touch-manipulation items-center justify-center rounded-md border border-line bg-white p-2 text-ink/80 transition-colors hover:bg-paper hover:text-ink focus:outline-none focus:ring-2 focus:ring-brand/30"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
@@ -140,7 +140,7 @@ export function NotificationBell({
         <div
           role="dialog"
           aria-label="Notifications"
-          className={`absolute z-50 mt-2 w-80 max-w-[90vw] rounded-xl border border-line bg-white shadow-lg sm:w-96 ${
+          className={`absolute z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-line bg-white shadow-lg sm:w-96 ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
         >
