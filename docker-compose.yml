@@ -39,9 +39,10 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-dev}
       LLM_API_KEY: ${LLM_API_KEY:-}
-      LLM_MODEL: ${LLM_MODEL:-gemini-2.5-flash}
+      LLM_MODEL: ${LLM_MODEL:-gemini-3.5-flash-lite}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://generativelanguage.googleapis.com}
-      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-15000}
+      LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-25000}
+      RESUME_STORAGE_DIR: ${RESUME_STORAGE_DIR:-/app/data/resumes}
     # Bound to loopback interface on host
     ports:
       - "127.0.0.1:8080:8080"

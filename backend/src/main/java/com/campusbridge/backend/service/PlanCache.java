@@ -25,10 +25,12 @@ public class PlanCache {
 
     private static class CacheEntry {
         final LearningPlanDto plan;
+        final boolean aiGenerated;
         final long expiresAt;
 
-        CacheEntry(LearningPlanDto plan, long expiresAt) {
+        CacheEntry(LearningPlanDto plan, boolean aiGenerated, long expiresAt) {
             this.plan = plan;
+            this.aiGenerated = aiGenerated;
             this.expiresAt = expiresAt;
         }
     }
@@ -50,9 +52,22 @@ public class PlanCache {
     }
 
     public static String computeKey(String userId, String jobId, List<String> studentSkills, List<String> missingSkills) {
+        return computeKey(userId, jobId, "", List.of(), studentSkills, missingSkills);
+    }
+
+    public static String computeKey(
+            String userId,
+            String jobId,
+            String jobTitle,
+            List<String> requiredSkills,
+            List<String> studentSkills,
+            List<String> missingSkills
+    ) {
+        String titleStr = jobTitle != null ? jobTitle.trim() : "";
+        String requiredSkillsStr = requiredSkills != null ? String.join(",", requiredSkills) : "";
         String studentSkillsStr = studentSkills != null ? String.join(",", studentSkills) : "";
         String missingSkillsStr = missingSkills != null ? String.join(",", missingSkills) : "";
-        String raw = userId + ":" + jobId + ":" + studentSkillsStr + "|" + missingSkillsStr;
+        String raw = userId + ":" + jobId + ":" + titleStr + ":" + requiredSkillsStr + "|" + studentSkillsStr + "|" + missingSkillsStr;
 
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -78,14 +93,23 @@ public class PlanCache {
             return null;
         }
 
+        if (!entry.aiGenerated || !entry.plan.isAiGenerated()) {
+            cache.remove(key);
+            return null;
+        }
+
         return entry.plan;
     }
 
+    /**
+     * Stores validated AI-generated plans in cache.
+     * Template/fallback plans (aiGenerated=false) are never cached so they never block subsequent AI generation.
+     */
     public synchronized void put(String key, LearningPlanDto plan) {
-        if (key == null || plan == null) {
+        if (key == null || plan == null || !plan.isAiGenerated()) {
             return;
         }
-        cache.put(key, new CacheEntry(plan, clock.millis() + ttlMs));
+        cache.put(key, new CacheEntry(plan, true, clock.millis() + ttlMs));
     }
 
     public synchronized void clear() {

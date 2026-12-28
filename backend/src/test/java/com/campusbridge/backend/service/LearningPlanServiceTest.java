@@ -1,6 +1,8 @@
 package com.campusbridge.backend.service;
 
 import com.campusbridge.backend.client.LlmClient;
+import com.campusbridge.backend.client.LlmClientException;
+import com.campusbridge.backend.client.LlmErrorCategory;
 import com.campusbridge.backend.dto.LearningPlanDto;
 import com.campusbridge.backend.security.PlanRateLimiter;
 import tools.jackson.databind.JsonNode;
@@ -288,5 +290,102 @@ class LearningPlanServiceTest {
         assertFalse(capturedJson.toLowerCase().contains("9876"), "JSON must not contain student user id fragment");
         assertFalse(capturedJson.toLowerCase().contains("cgpa"), "JSON must not contain CGPA field");
         assertFalse(capturedJson.contains(studentCgpa), "JSON must not contain student CGPA value");
+    }
+
+    @Test
+    @DisplayName("Fallback after failed or invalid LLM call is NOT cached; subsequent call invokes Gemini and succeeds")
+    void shouldNotCacheFallbackAndAllowSubsequentAiSuccess() {
+        String validJson = """
+                {
+                  "summary": "Live Gemini plan after transient failure.",
+                  "steps": [
+                    {
+                      "skill": "Kubernetes",
+                      "whyItMatters": "Orchestrates production workloads.",
+                      "practiceIdeas": ["Deploy a StatefulSet", "Configure HorizontalPodAutoscaler"],
+                      "estimatedHours": 14
+                    }
+                  ]
+                }
+                """;
+
+        when(mockLlmClient.generate(anyString(), anyString()))
+                .thenThrow(new LlmClientException(LlmErrorCategory.GEMINI_TIMEOUT, "Timed out"))
+                .thenReturn(validJson);
+
+        LearningPlanService service = new LearningPlanService(
+                mockLlmClient,
+                rateLimiter,
+                planCache,
+                objectMapper,
+                "valid-test-gemini-key"
+        );
+
+        // 1st call fails -> returns fallback, cache must remain empty
+        LearningPlanDto first = service.generatePlan(
+                "user-1",
+                "job-cloud",
+                "Senior Cloud Engineer",
+                List.of("Docker", "Kubernetes"),
+                List.of("Kubernetes"),
+                List.of("Docker")
+        );
+        assertFalse(first.isAiGenerated());
+        assertEquals(0, planCache.size());
+
+        // 2nd call succeeds -> invokes LLM again, returns AI plan, caches it
+        LearningPlanDto second = service.generatePlan(
+                "user-1",
+                "job-cloud",
+                "Senior Cloud Engineer",
+                List.of("Docker", "Kubernetes"),
+                List.of("Kubernetes"),
+                List.of("Docker")
+        );
+        assertTrue(second.isAiGenerated());
+        assertEquals("Live Gemini plan after transient failure.", second.getSummary());
+        assertEquals(14, second.getSteps().get(0).getEstimatedHours());
+        assertEquals(1, planCache.size());
+
+        // 3rd call hits cache -> LLM not called a 3rd time
+        LearningPlanDto third = service.generatePlan(
+                "user-1",
+                "job-cloud",
+                "Senior Cloud Engineer",
+                List.of("Docker", "Kubernetes"),
+                List.of("Kubernetes"),
+                List.of("Docker")
+        );
+        assertTrue(third.isAiGenerated());
+        assertEquals(second.getSummary(), third.getSummary());
+        verify(mockLlmClient, times(2)).generate(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Invalid LLM output rejected by validator falls back cleanly and is not cached")
+    void shouldFallbackWhenValidatorRejectsLlmOutput() {
+        when(mockLlmClient.generate(anyString(), anyString()))
+                .thenReturn("{\"summary\":\"Bad\",\"extraField\":true,\"steps\":[]}");
+
+        LearningPlanService service = new LearningPlanService(
+                mockLlmClient,
+                rateLimiter,
+                planCache,
+                objectMapper,
+                "valid-test-gemini-key"
+        );
+
+        LearningPlanDto plan = service.generatePlan(
+                "user-2",
+                "job-cloud",
+                "Senior Cloud Engineer",
+                List.of("Kubernetes"),
+                List.of("Kubernetes"),
+                List.of()
+        );
+
+        assertFalse(plan.isAiGenerated());
+        assertEquals(10, plan.getSteps().get(0).getEstimatedHours());
+        assertEquals(0, planCache.size());
     }
 }

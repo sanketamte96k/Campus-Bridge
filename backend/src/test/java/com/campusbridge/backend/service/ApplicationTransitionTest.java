@@ -18,18 +18,33 @@ class ApplicationTransitionTest {
         assertTrue(applicationService.canTransition(ApplicationStatus.APPLIED, ApplicationStatus.REJECTED));
 
         assertFalse(applicationService.canTransition(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED));
+        assertFalse(applicationService.canTransition(ApplicationStatus.APPLIED, ApplicationStatus.INTERVIEW_SCHEDULED));
         assertFalse(applicationService.canTransition(ApplicationStatus.APPLIED, ApplicationStatus.WITHDRAWN));
-        assertFalse(applicationService.canTransition(ApplicationStatus.APPLIED, ApplicationStatus.APPLIED));
     }
 
     @Test
-    @DisplayName("Should allow valid transitions from SHORTLISTED to SELECTED or REJECTED")
-    void shouldAllowTransitionsFromShortlisted() {
-        assertTrue(applicationService.canTransition(ApplicationStatus.SHORTLISTED, ApplicationStatus.SELECTED));
+    @DisplayName("SHORTLISTED cannot jump directly to SELECTED without interview workflow")
+    void shouldEnforceInterviewWorkflowAfterShortlisted() {
+        assertTrue(applicationService.canTransition(ApplicationStatus.SHORTLISTED, ApplicationStatus.INTERVIEW_SCHEDULED));
         assertTrue(applicationService.canTransition(ApplicationStatus.SHORTLISTED, ApplicationStatus.REJECTED));
 
+        assertFalse(applicationService.canTransition(ApplicationStatus.SHORTLISTED, ApplicationStatus.SELECTED));
         assertFalse(applicationService.canTransition(ApplicationStatus.SHORTLISTED, ApplicationStatus.APPLIED));
         assertFalse(applicationService.canTransition(ApplicationStatus.SHORTLISTED, ApplicationStatus.WITHDRAWN));
+    }
+
+    @Test
+    @DisplayName("Interview lifecycle states transition properly and allow SELECTED only after INTERVIEW_COMPLETED")
+    void shouldAllowSelectionOnlyAfterInterviewCompleted() {
+        assertTrue(applicationService.canTransition(ApplicationStatus.INTERVIEW_SCHEDULED, ApplicationStatus.INTERVIEW_CONFIRMED));
+        assertFalse(applicationService.canTransition(ApplicationStatus.INTERVIEW_SCHEDULED, ApplicationStatus.SELECTED));
+
+        assertTrue(applicationService.canTransition(ApplicationStatus.INTERVIEW_CONFIRMED, ApplicationStatus.INTERVIEW_COMPLETED));
+        assertFalse(applicationService.canTransition(ApplicationStatus.INTERVIEW_CONFIRMED, ApplicationStatus.SELECTED));
+
+        assertTrue(applicationService.canTransition(ApplicationStatus.INTERVIEW_COMPLETED, ApplicationStatus.SELECTED));
+        assertTrue(applicationService.canTransition(ApplicationStatus.INTERVIEW_COMPLETED, ApplicationStatus.REJECTED));
+        assertTrue(applicationService.canTransition(ApplicationStatus.INTERVIEW_COMPLETED, ApplicationStatus.INTERVIEW_SCHEDULED));
     }
 
     @Test

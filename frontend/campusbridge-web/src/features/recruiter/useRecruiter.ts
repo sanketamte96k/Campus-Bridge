@@ -55,6 +55,7 @@ export function useJobApplicants(jobId: string) {
       return getApplicantsForJob(user.id, jobId);
     },
     enabled: Boolean(user?.id && jobId),
+    refetchInterval: 30_000,
   });
 }
 

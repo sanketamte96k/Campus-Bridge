@@ -1,6 +1,7 @@
 package com.campusbridge.backend.controller;
 
 import com.campusbridge.backend.dto.StudentProfileDto;
+import com.campusbridge.backend.exception.ForbiddenException;
 import com.campusbridge.backend.security.UserPrincipal;
 import com.campusbridge.backend.service.StudentProfileService;
 import jakarta.validation.Valid;
@@ -47,8 +48,15 @@ public class StudentController {
     }
 
     @GetMapping("/{userId}/profile")
-    public ResponseEntity<StudentProfileDto> getProfileByUserId(@PathVariable String userId) {
-        StudentProfileDto profile = profileService.getProfileByUserId(userId);
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<StudentProfileDto> getProfileByUserId(
+            @PathVariable String userId,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        if (principal == null || !principal.getId().equals(userId)) {
+            throw new ForbiddenException("You do not have permission to access another student's profile.");
+        }
+        StudentProfileDto profile = profileService.getProfileByUserId(principal.getId());
         return ResponseEntity.ok(profile);
     }
 }
